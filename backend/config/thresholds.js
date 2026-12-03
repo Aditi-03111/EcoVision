@@ -33,7 +33,8 @@ export const DEFAULT_THRESHOLDS = {
     giraffe: 0.30,
     tiger: 0.35,
     rhino: 0.30,
-    leopard: 0.35
+    leopard: 0.35,
+    deer: 0.30
   }
 };
 

@@ -115,4 +115,23 @@ describe('Data Stores and Seed Data Integrity', () => {
     assert.ok(saved);
     assert.equal(saved.sightingCount, 2);
   });
+
+  test('deletes an event successfully and returns false for unknown id', async () => {
+    const created = await store.createEvent({
+      imagePath: '/uploads/delete_test.jpg',
+      originalName: 'delete_test.jpg',
+      location: 'South Trail',
+      timestamp: new Date().toISOString(),
+      detections: []
+    });
+
+    const deleted = await store.deleteEvent(created._id);
+    assert.equal(deleted, true);
+
+    const listed = await store.listEvents();
+    assert.equal(listed.some(e => e._id === created._id), false);
+
+    const deleteAgain = await store.deleteEvent(created._id);
+    assert.equal(deleteAgain, false);
+  });
 });

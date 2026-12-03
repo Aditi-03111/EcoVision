@@ -6,10 +6,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"npm:backend\" \"npm:frontend\"",
-    "backend": "node backend/index.js",
-    "frontend": "vite --host 127.0.0.1",
+    "backend": "node --watch backend/index.js",
+    "frontend": "vite --host 0.0.0.0",
     "server": "node backend/index.js",
-    "client": "vite --host 127.0.0.1",
+    "client": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test test/**/*.test.js",
@@ -20,12 +20,12 @@
     "concurrently": "^9.2.1",
     "cors": "^2.8.5",
     "express": "^5.1.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.544.0",
     "mongodb": "^6.20.0",
     "multer": "^2.0.2",
-    "vite": "^7.1.7",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
-  },
-  "devDependencies": {}
+    "react-dom": "^19.1.1",
+    "vite": "^7.1.7"
+  }
 }

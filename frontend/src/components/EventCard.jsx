@@ -5,12 +5,14 @@ import {
   BadgeCheck,
   Camera,
   Check,
+  X,
   ShieldAlert,
   Sparkles,
   Play,
   Film,
   RotateCcw,
-  Tag
+  Tag,
+  Trash2
 } from 'lucide-react';
 import { formatDate, iconFor } from '../utils/formatters.jsx';
 
@@ -22,7 +24,7 @@ const FALLBACK_IMAGES = {
   default: 'https://images.unsplash.com/photo-1534177616072-ef7dc120449d?q=80&w=800&auto=format&fit=crop'
 };
 
-export function EventCard({ event, onStatus, isHighlighted }) {
+export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
   const [isPlayingVideo, setIsPlayingVideo] = useState(false);
   const identity = event.animalIdentity;
   const speciesKey = (identity?.species || event.detections?.[0]?.species || '').toLowerCase();
@@ -133,17 +135,24 @@ export function EventCard({ event, onStatus, isHighlighted }) {
               Virtual ID: <strong>{identity.identity}</strong>
             </span>
             <span className="virtual-id-similarity">
-              Biometric Similarity: <strong>{identity.similarity ? Math.round(identity.similarity * 100) : 95}%</strong>
+              Biometric Similarity: <strong>{identity.similarity ? Math.round(identity.similarity * 100) : 0}%</strong>
             </span>
             <span className="virtual-id-status">
-              Status: <BadgeCheck size={12} className="inline text-emerald-400" /> {identity.status || 'Verified'}
+              Status: <BadgeCheck size={12} className="inline text-emerald-400" />{' '}
+              {identity.profileStatus === 'candidate' || identity.status === 'uncertain'
+                ? 'Candidate (Pending Review)'
+                : (identity.status || 'Verified')}
             </span>
           </div>
         )}
 
         <div className="meta-grid">
           <span><Clock size={14} />{formatDate(event.timestamp)}</span>
-          <span><MapPin size={14} />{event.location}</span>
+          <span>
+            <MapPin size={14} />
+            {event.location}
+            {event.gps && ` (${event.gps.lat.toFixed(3)}, ${event.gps.lng.toFixed(3)})`}
+          </span>
           <span><BadgeCheck size={14} />{(event.identityStatus || '').replace('_', ' ')}</span>
           {videoTimestamp !== undefined && videoTimestamp !== null && (
             <span className="video-stamp-tag">
@@ -180,6 +189,7 @@ export function EventCard({ event, onStatus, isHighlighted }) {
           <option value="pending">Pending</option>
           <option value="reviewed">Reviewed</option>
           <option value="confirmed">Confirmed</option>
+          <option value="rejected">Rejected (FP)</option>
         </select>
         <button
           onClick={() => onStatus(event._id, 'confirmed')}
@@ -188,6 +198,25 @@ export function EventCard({ event, onStatus, isHighlighted }) {
         >
           <Check size={18} />
         </button>
+        <button
+          onClick={() => onStatus(event._id, 'rejected')}
+          title="Mark as false positive (rejected)"
+          className={event.reviewStatus === 'rejected' ? 'delete-btn' : ''}
+          aria-label="Reject false positive"
+        >
+          <X size={16} />
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(event._id)}
+            title="Delete this observation event"
+            className="delete-btn"
+            aria-label="Delete event"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     </article>
   );

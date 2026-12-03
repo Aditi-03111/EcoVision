@@ -10,9 +10,9 @@ This document outlines the multi-phase engineering and machine learning roadmap 
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | **Prototype Hardening** | Schema contracts, geometry normalization, upload validation, error states & automated testing | **Completed** ✅ |
 | **Phase 1** | **Real Inference Integration** | YOLOv8 object detection service, OpenCV CLAHE preprocessing, metadata traceability & threshold controls | **Completed** ✅ |
-| **Phase 2** | **Identity & Review Workflow** | Trained ReID embeddings, vector similarity search, reviewer reconciliation & animal profile history | **Next Up** ⏳ |
-| **Phase 3** | **Alerting & Operational Dashboard** | Camera registry & health, rule-based threat alerts (poaching/intrusion), incident escalation queues | **Planned** ⏳ |
-| **Phase 4** | **Data Quality & Model Evaluation** | Benchmark evaluation datasets, precision/recall metrics, shadow evaluation, privacy & retention | **Planned** ⏳ |
+| **Phase 2** | **Identity & Review Workflow** | Trained ReID embeddings, vector similarity search, reviewer reconciliation & animal profile history | **Completed** ✅ |
+| **Phase 3** | **Alerting & Operational Dashboard** | GPS/sector registry, rule-based threat alerts (Telegram/Email), ranger triage queue & Leaflet hot-spot heatmap | **Completed** ✅ |
+| **Phase 4** | **Data Quality & Model Evaluation** | Benchmark evaluation, confusion matrix, per-class AP, camera FP tracking & Gold Dataset feedback export | **Completed** ✅ |
 | **Phase 5** | **Pilot Deployment** | MongoDB production cluster, object storage, auth/RBAC, containerization, asynchronous batch queues | **Planned** ⏳ |
 
 ---

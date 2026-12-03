@@ -8,8 +8,14 @@ import { createStore } from './db/store.js';
 import { preprocessImage } from './services/preprocess.js';
 import { detectObjects } from './services/detection.js';
 import { identifyAnimals } from './services/reid.js';
-import { VALID_REVIEW_STATUSES, VALID_CAMERA_TYPES } from './schemas/event.js';
+import { VALID_REVIEW_STATUSES, VALID_CAMERA_TYPES, VALID_TRIAGE_STATUSES } from './schemas/event.js';
 import { getAllThresholds, updateThresholds, resetThresholds } from './config/thresholds.js';
+import { getModelConfig, updateModelConfig, resetModelConfig } from './config/models.js';
+import { resolveLocationGps, sortEventsForTriage, getTimeOfDayBucket } from './config/locations.js';
+import { getPublicAlertsConfig, updateAlertsConfig, resetAlertsConfig } from './config/alerts.js';
+import { dispatchHighThreatAlerts, getRecentAlertLog } from './services/alerting.js';
+import { exportGoldDataset } from './services/goldDataset.js';
+import { buildEvaluationSummary } from './services/evaluation.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,7 +57,7 @@ const upload = multer({
 const sampleVideosDir = path.join(rootDir, 'sample_videos');
 
 export const app = express();
-export const store = await createStore();
+export const store = await createStore(process.env.ECOVISION_DATA_DIR || null);
 
 app.use(cors());
 app.use(express.json());
@@ -116,7 +122,7 @@ app.post('/api/upload', (req, res, next) => {
   upload.single('image')(req, res, (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        res.status(400).json({ error: 'File size exceeds maximum limit of 15MB.' });
+        res.status(400).json({ error: 'File size exceeds maximum limit of 100MB.' });
         return;
       }
       res.status(400).json({ error: err.message || 'File upload error.' });
@@ -163,6 +169,14 @@ app.post('/api/upload', (req, res, next) => {
       thresholdOverride = t;
     }
 
+    let gps;
+    try {
+      gps = resolveLocationGps(location, req.body.lat, req.body.lng);
+    } catch (gpsErr) {
+      res.status(400).json({ error: gpsErr.message });
+      return;
+    }
+
     const originalName = req.file.originalname;
     const ext = path.extname(originalName) || '.jpg';
     const finalName = `${req.file.filename}${ext}`;
@@ -192,7 +206,7 @@ app.post('/api/upload', (req, res, next) => {
     // 3. Animal Re-Identification and Taxonomy matching
     const reid = await identifyAnimals({
       detections: detectionResult.detections,
-      image: input,
+      image: { ...input, preprocessing },
       store
     });
 
@@ -204,13 +218,14 @@ app.post('/api/upload', (req, res, next) => {
       : input.publicPath;
 
     // 4. Persist structured event with versioned schema & metadata
-    const event = await store.createEvent({
+    let event = await store.createEvent({
       imagePath: keyframeUrl,
       videoPath: isVideo ? input.publicPath : null,
       mediaType: isVideo ? 'video' : 'image',
       mediaDuration: detectionResult.duration || null,
       originalName,
       location,
+      gps,
       timestamp,
       cameraType,
       preprocessing,
@@ -219,6 +234,7 @@ app.post('/api/upload', (req, res, next) => {
       identityStatus: reid.primaryIdentity?.status || 'not_applicable',
       threatLevel,
       reviewStatus: 'pending',
+      triageStatus: 'open',
       inferenceMetadata: {
         modelVersion: detectionResult.modelVersion,
         confidenceThreshold: detectionResult.confidenceThreshold,
@@ -228,6 +244,11 @@ app.post('/api/upload', (req, res, next) => {
       rawInference: detectionResult.rawInference,
       notes: []
     });
+
+    if (threatLevel === 'high') {
+      await dispatchHighThreatAlerts(event, { store });
+      event = (await store.getEventById(event._id)) || event;
+    }
 
     res.status(201).json(event);
   } catch (error) {
@@ -257,6 +278,162 @@ app.patch('/api/events/:id/review', async (req, res, next) => {
   }
 });
 
+// Ranger Triage Queue & Alerting Endpoints
+app.get('/api/triage', async (req, res, next) => {
+  try {
+    const filter = {};
+    if (req.query.threat) filter.threatLevel = req.query.threat;
+    let events = await store.listEvents(filter);
+    if (req.query.triageStatus) {
+      events = events.filter((e) => (e.triageStatus || 'open') === req.query.triageStatus);
+    }
+    if (req.query.timeOfDay && req.query.timeOfDay !== 'all') {
+      events = events.filter((e) => getTimeOfDayBucket(e.timestamp) === req.query.timeOfDay);
+    }
+    res.json(sortEventsForTriage(events));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/events/:id/triage', async (req, res, next) => {
+  try {
+    const { triageStatus, note } = req.body || {};
+    if (!VALID_TRIAGE_STATUSES.includes(triageStatus)) {
+      res.status(400).json({
+        error: `triageStatus must be one of: ${VALID_TRIAGE_STATUSES.join(', ')}.`
+      });
+      return;
+    }
+    const updated = await store.updateTriageStatus(req.params.id, triageStatus, note || null);
+    if (!updated) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/config/alerts', (_req, res) => {
+  res.json(getPublicAlertsConfig());
+});
+
+app.patch('/api/config/alerts', (req, res) => {
+  try {
+    res.json(updateAlertsConfig(req.body));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/config/alerts/reset', (_req, res) => {
+  res.json(resetAlertsConfig());
+});
+
+app.get('/api/alerts/log', (req, res) => {
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '30', 10) || 30));
+  res.json(getRecentAlertLog(limit));
+});
+
+app.post('/api/alerts/test', async (req, res, next) => {
+  try {
+    const targetEvent = req.body?.eventId
+      ? await store.getEventById(req.body.eventId)
+      : {
+          _id: 'demo-alert-test',
+          location: req.body?.location || 'East Gate Camera 02',
+          gps: resolveLocationGps(req.body?.location || 'East Gate Camera 02', req.body?.lat, req.body?.lng),
+          timestamp: new Date().toISOString(),
+          threatLevel: 'high',
+          animalIdentity: { identity: 'TGR-014', species: 'Tiger' },
+          detections: [
+            { label: 'human', species: 'Homo sapiens', confidence: 0.91 },
+            { label: 'animal', species: 'Tiger', confidence: 0.95 }
+          ]
+        };
+
+    if (!targetEvent) {
+      res.status(404).json({ error: 'Event not found for test alert.' });
+      return;
+    }
+
+    const result = await dispatchHighThreatAlerts(targetEvent, { force: true, store });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Evaluation Metrics & Gold Dataset Feedback Loop Endpoints
+app.get('/api/evaluation', async (_req, res, next) => {
+  try {
+    const events = await store.listEvents();
+    const summary = buildEvaluationSummary(events);
+    res.json(summary);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/export/gold-dataset', async (req, res, next) => {
+  try {
+    const events = await store.listEvents();
+    const cropImages = req.body?.cropImages !== false;
+    const outputDir = req.body?.outputDir
+      ? path.resolve(rootDir, req.body.outputDir)
+      : path.join(rootDir, 'exports', 'gold_dataset');
+
+    if (!outputDir.startsWith(rootDir)) {
+      res.status(400).json({ error: 'outputDir must remain inside project workspace.' });
+      return;
+    }
+
+    const manifest = await exportGoldDataset(events, { outputDir, cropImages });
+    res.json({ ok: true, ...manifest });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/export/gold-dataset', async (_req, res, next) => {
+  try {
+    const manifestPath = path.join(rootDir, 'exports', 'gold_dataset', 'gold_manifest.json');
+    try {
+      const content = await fs.readFile(manifestPath, 'utf8');
+      res.json(JSON.parse(content));
+    } catch {
+      const events = await store.listEvents();
+      const confirmedEvents = events.filter((e) => e.reviewStatus === 'confirmed').length;
+      const rejectedEvents = events.filter((e) => e.reviewStatus === 'rejected').length;
+      res.json({
+        exported: false,
+        eligibleCounts: {
+          confirmedEvents,
+          rejectedEvents,
+          totalEligibleEvents: confirmedEvents + rejectedEvents
+        }
+      });
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/events/:id', async (req, res, next) => {
+  try {
+    const deleted = await store.deleteEvent(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Event not found or already deleted.' });
+      return;
+    }
+    res.json({ ok: true, deletedId: req.params.id });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Configurable detection threshold endpoints
 app.get('/api/config/thresholds', (_req, res) => {
   res.json(getAllThresholds());
@@ -273,6 +450,112 @@ app.patch('/api/config/thresholds', (req, res, next) => {
 
 app.post('/api/config/thresholds/reset', (_req, res) => {
   res.json(resetThresholds());
+});
+
+// Configurable ML model weights endpoints
+app.get('/api/config/model', (_req, res) => {
+  res.json(getModelConfig());
+});
+
+app.patch('/api/config/model', (req, res) => {
+  try {
+    const updated = updateModelConfig(req.body);
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/config/model/reset', (_req, res) => {
+  res.json(resetModelConfig());
+});
+
+// Animal ReID Profile Management (Candidate confirmation, Merge, Split)
+app.get('/api/animals', async (req, res, next) => {
+  try {
+    const filter = {};
+    if (req.query.status) filter.profileStatus = req.query.status;
+    if (req.query.species) filter.species = req.query.species;
+    if (req.query.includeMerged === 'true') filter.includeMerged = true;
+    const animals = await store.listAnimals(filter);
+    res.json(animals);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/animals/:identity', async (req, res, next) => {
+  try {
+    const animal = await store.getAnimalByIdentity(req.params.identity);
+    if (!animal) {
+      res.status(404).json({ error: 'Animal profile not found.' });
+      return;
+    }
+    const allEvents = await store.listEvents();
+    const linkedEvents = allEvents.filter(
+      (ev) =>
+        ev.animalIdentity?.identity === animal.identity ||
+        (ev.detections || []).some((d) => d.reid?.identity === animal.identity)
+    );
+    res.json({ animal, events: linkedEvents });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/animals/:identity', async (req, res, next) => {
+  try {
+    const { profileStatus, species, notes } = req.body || {};
+    const updates = {};
+    if (profileStatus !== undefined) updates.profileStatus = profileStatus;
+    if (species !== undefined) updates.species = species;
+    if (notes !== undefined) updates.notes = Array.isArray(notes) ? notes : [String(notes)];
+
+    const updated = await store.updateAnimalProfile(req.params.identity, updates);
+    if (!updated) {
+      res.status(404).json({ error: 'Animal profile not found.' });
+      return;
+    }
+
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/animals/merge', async (req, res) => {
+  try {
+    const { sourceIdentity, sourceIdentities, targetIdentity, force } = req.body || {};
+    const sources = Array.isArray(sourceIdentities)
+      ? sourceIdentities
+      : sourceIdentity
+      ? [sourceIdentity]
+      : [];
+    const result = await store.mergeAnimals({
+      sourceIdentities: sources,
+      targetIdentity,
+      force: Boolean(force)
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/animals/split', async (req, res) => {
+  try {
+    const { sourceIdentity, eventIds, newIdentity, species, notes } = req.body || {};
+    const result = await store.splitAnimal({
+      sourceIdentity,
+      eventIds,
+      newIdentity,
+      species,
+      notes
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // Global error handler
@@ -297,7 +580,7 @@ export function classifyThreat(detections) {
 }
 
 const port = process.env.PORT || 4000;
-const host = process.env.HOST || '127.0.0.1';
+const host = process.env.HOST || '0.0.0.0';
 
 // Only start listener if invoked directly (not when imported in tests)
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);

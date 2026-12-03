@@ -7,3 +7,9 @@ uploads/*
 !data/.gitkeep
 .env
 .DS_Store
+__pycache__/
+*.pyc
+exports/
+ml/**/datasets/
+ml/**/_demo*/
+ml/**/runs/

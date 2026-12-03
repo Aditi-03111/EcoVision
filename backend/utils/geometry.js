@@ -59,11 +59,9 @@ export function normalizeBbox(rawBbox, imageDims = null) {
     throw new Error(`Bounding box values must be valid numbers: received { x: ${x}, y: ${y}, width: ${width}, height: ${height} }`);
   }
 
-  // If pixel dimensions provided and values exceed 1.0 (or 100), convert from pixels to percentage
+  // If coordinates exceed 100 and image dimensions provided, convert from pixels to percentage
   if (imageDims && imageDims.width > 0 && imageDims.height > 0) {
-    const isLikelyPixels = width > 1.0 || height > 1.0 || x > 1.0 || y > 1.0;
-    // If coords are in pixel range (e.g. > 1 and dimensions given)
-    if (isLikelyPixels && (width > 100 || height > 100 || imageDims.width > 100)) {
+    if (x > 100 || y > 100 || width > 100 || height > 100) {
       x = (x / imageDims.width) * 100;
       y = (y / imageDims.height) * 100;
       width = (width / imageDims.width) * 100;

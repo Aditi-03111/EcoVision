@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { normalizeBbox } from '../utils/geometry.js';
 import { getDetectionThreshold, getAllThresholds } from '../config/thresholds.js';
+import { resolveYoloWeightsPath } from '../config/models.js';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -20,7 +22,8 @@ export async function detectObjects({
   originalName,
   preprocessing,
   cameraType = 'standard',
-  thresholdOverride = null
+  thresholdOverride = null,
+  modelPath = null
 }) {
   const activeThreshold = getDetectionThreshold({
     cameraType,
@@ -28,6 +31,7 @@ export async function detectObjects({
   });
   const allThresholds = getAllThresholds();
   const overridesJson = JSON.stringify(allThresholds.species);
+  const resolvedModelPath = resolveYoloWeightsPath(modelPath);
 
   const isVideo = /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(originalName || imagePath);
   const action = isVideo ? 'video' : 'detect';
@@ -35,11 +39,21 @@ export async function detectObjects({
     ? path.join(path.dirname(imagePath), `keyframe_${path.basename(imagePath, path.extname(imagePath))}.jpg`)
     : null;
 
+  // Use CLAHE-enhanced image for single-frame detection when available on disk
+  let inferenceImagePath = imagePath;
+  if (!isVideo && preprocessing?.enhancedPath) {
+    const candidateEnhanced = path.join(path.dirname(imagePath), path.basename(preprocessing.enhancedPath));
+    if (fs.existsSync(candidateEnhanced)) {
+      inferenceImagePath = candidateEnhanced;
+    }
+  }
+
   try {
     const args = [
       pythonScriptPath,
       '--action', action,
-      '--image', imagePath,
+      '--image', inferenceImagePath,
+      '--model', resolvedModelPath,
       '--threshold', String(activeThreshold),
       '--overrides', overridesJson
     ];
@@ -111,6 +125,8 @@ function isDemoFilename(originalName = '') {
     name.includes('tiger') ||
     name.includes('elephant') ||
     name.includes('rhino') ||
+    name.includes('leopard') ||
+    name.includes('deer') ||
     name.includes('human') ||
     name.includes('person') ||
     name.includes('poach') ||
@@ -133,6 +149,8 @@ function generateDeterministicDetections(originalName, hash, threshold) {
     name.includes('tiger') ||
     name.includes('elephant') ||
     name.includes('rhino') ||
+    name.includes('leopard') ||
+    name.includes('deer') ||
     detections.length === 0
   ) {
     const species = name.includes('tiger')
@@ -141,6 +159,10 @@ function generateDeterministicDetections(originalName, hash, threshold) {
       ? 'Elephant'
       : name.includes('rhino')
       ? 'Rhino'
+      : name.includes('leopard')
+      ? 'Leopard'
+      : name.includes('deer')
+      ? 'Deer'
       : 'Endangered animal';
     detections.push(makeNormalizedDetection('animal', species, 2, hash, threshold));
   }

@@ -2,7 +2,7 @@ import React from 'react';
 import { Camera, Film } from 'lucide-react';
 import { EventCard } from './EventCard.jsx';
 
-export function EventList({ events, onStatusUpdate, highlightedId }) {
+export function EventList({ events, onStatusUpdate, onDelete, highlightedId }) {
   if (events.length === 0) {
     return (
       <section className="event-list">
@@ -22,6 +22,7 @@ export function EventList({ events, onStatusUpdate, highlightedId }) {
           key={event._id}
           event={event}
           onStatus={onStatusUpdate}
+          onDelete={onDelete}
           isHighlighted={highlightedId === event._id}
         />
       ))}

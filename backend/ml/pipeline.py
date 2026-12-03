@@ -10,14 +10,18 @@ import time
 import json
 import hashlib
 import argparse
+import tempfile
 import cv2
 import numpy as np
 
-# Map COCO classes to EcoVision high-level domain labels
-HUMAN_CLASSES = {'person'}
-VEHICLE_CLASSES = {'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat'}
-ANIMAL_CLASSES = {
-    'bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe'
+os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "ecovision_ultralytics"))
+
+# Map COCO and fine-tuned wildlife classes to EcoVision high-level domain labels
+HUMAN_CLASSES = {'person', 'human'}
+VEHICLE_CLASSES = {'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat', 'vehicle'}
+WILDLIFE_CLASSES = {'tiger', 'elephant', 'rhino', 'leopard', 'deer'}
+ANIMAL_CLASSES = WILDLIFE_CLASSES | {
+    'bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'bear', 'zebra', 'giraffe'
 }
 
 def compute_image_hash(image_path):
@@ -87,17 +91,121 @@ def run_clahe_preprocessing(image_path, output_path=None, clip_limit=2.0, tile_g
         "processingTimeMs": elapsed_ms
     }
 
-def resolve_model_path(model_path="yolov8n.pt"):
+def resolve_model_path(model_path="auto"):
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    weights_dir = os.path.join(current_dir, "weights")
+
+    if not model_path or model_path == "auto":
+        env_path = os.environ.get("ECOVISION_YOLO_WEIGHTS") or os.environ.get("YOLO_MODEL_PATH")
+        if env_path and os.path.exists(env_path):
+            return env_path
+        finetuned = os.path.join(weights_dir, "yolov8_wildlife.pt")
+        if os.path.exists(finetuned):
+            return finetuned
+        baseline = os.path.join(weights_dir, "yolov8n.pt")
+        if os.path.exists(baseline):
+            return baseline
+        return "yolov8n.pt"
+
     if os.path.exists(model_path):
         return model_path
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    weights_path = os.path.join(current_dir, "weights", os.path.basename(model_path))
+    weights_path = os.path.join(weights_dir, os.path.basename(model_path))
     if os.path.exists(weights_path):
         return weights_path
     workspace_path = os.path.join(current_dir, "..", "..", os.path.basename(model_path))
     if os.path.exists(workspace_path):
         return os.path.abspath(workspace_path)
     return model_path
+
+
+def resolve_reid_model_path(model_path="auto"):
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    weights_dir = os.path.join(current_dir, "weights")
+    if not model_path or model_path == "auto":
+        env_path = os.environ.get("ECOVISION_REID_WEIGHTS")
+        if env_path and os.path.exists(env_path):
+            return env_path
+        return os.path.join(weights_dir, "reid_resnet50.pt")
+    if os.path.exists(model_path):
+        return model_path
+    in_weights = os.path.join(weights_dir, os.path.basename(model_path))
+    if os.path.exists(in_weights):
+        return in_weights
+    return model_path
+
+
+def run_reid_embedding(image_path, model_path="auto", bbox=None):
+    """
+    Extract a 512-dim L2-normalized embedding from an animal detection crop
+    using the trained ResNet-50 ReID checkpoint.
+    Returns {"available": False, ...} cleanly if weights are missing.
+    """
+    if not os.path.exists(image_path):
+        raise FileNotFoundError(f"Image not found at {image_path}")
+
+    resolved = resolve_reid_model_path(model_path)
+    if not os.path.exists(resolved):
+        return {
+            "available": False,
+            "reason": "weights_missing",
+            "weightsPath": resolved
+        }
+
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    ml_reid_dir = os.path.join(repo_root, "ml", "reid")
+    if ml_reid_dir not in sys.path:
+        sys.path.insert(0, ml_reid_dir)
+
+    import torch
+    from PIL import Image
+    from model import load_reid_checkpoint
+    from dataset import build_reid_transforms
+
+    start_time = time.perf_counter()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, checkpoint = load_reid_checkpoint(resolved, device=device)
+    img = Image.open(image_path).convert("RGB")
+    iw, ih = img.size
+
+    if bbox and isinstance(bbox, dict):
+        bx = float(bbox.get("x", 0))
+        by = float(bbox.get("y", 0))
+        bw = float(bbox.get("width", 100))
+        bh = float(bbox.get("height", 100))
+        x1 = max(0, int((bx / 100.0) * iw))
+        y1 = max(0, int((by / 100.0) * ih))
+        x2 = min(iw, int(((bx + bw) / 100.0) * iw))
+        y2 = min(ih, int(((by + bh) / 100.0) * ih))
+        if x2 > x1 + 4 and y2 > y1 + 4:
+            img = img.crop((x1, y1, x2, y2))
+
+    image_size = tuple(checkpoint.get("image_size", [256, 128]))
+    transform = build_reid_transforms(train=False, image_size=image_size)
+    tensor = transform(img).unsqueeze(0).to(device)
+
+    with torch.no_grad():
+        emb = model(tensor)[0].cpu().numpy().tolist()
+
+    elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+    return {
+        "available": True,
+        "embedding": [round(float(v), 6) for v in emb],
+        "embeddingDim": len(emb),
+        "embeddingModel": "ResNet50-ReID-512d",
+        "weightsPath": resolved,
+        "processingTimeMs": elapsed_ms
+    }
+
+
+def map_raw_label_to_taxonomy(raw_label):
+    label = (raw_label or "").lower().strip()
+    if label in HUMAN_CLASSES:
+        return 'human', 'Homo sapiens'
+    if label in VEHICLE_CLASSES:
+        return 'vehicle', label.capitalize()
+    if label in ANIMAL_CLASSES:
+        return 'animal', label.capitalize()
+    return 'other', label.capitalize()
 
 def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25, threshold_overrides=None):
     """
@@ -112,6 +220,7 @@ def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25,
 
     start_time = time.perf_counter()
     resolved_model = resolve_model_path(model_path)
+    model_stem = os.path.splitext(os.path.basename(resolved_model))[0] or "yolov8n"
     model = YOLO(resolved_model)
     img = cv2.imread(image_path)
     if img is None:
@@ -154,19 +263,7 @@ def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25,
             raw_inference.append(raw_item)
 
             # Map to EcoVision taxonomy
-            if raw_label in HUMAN_CLASSES:
-                canonical_label = 'human'
-                species = 'Homo sapiens'
-            elif raw_label in VEHICLE_CLASSES:
-                canonical_label = 'vehicle'
-                species = raw_label.capitalize()
-            elif raw_label in ANIMAL_CLASSES:
-                canonical_label = 'animal'
-                species = raw_label.capitalize()
-            else:
-                # Other COCO objects
-                canonical_label = 'other'
-                species = raw_label.capitalize()
+            canonical_label, species = map_raw_label_to_taxonomy(raw_label)
 
             # Check threshold for this label / species
             active_thresh = conf_threshold
@@ -190,13 +287,14 @@ def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25,
                         "height": norm_h
                     },
                     "pixelBbox": [round(v, 1) for v in xyxy],
-                    "model": f"YOLOv8n-{ultralytics.__version__}"
+                    "model": f"{model_stem}-{ultralytics.__version__}"
                 })
 
     elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
     return {
-        "modelVersion": f"yolov8n-{ultralytics.__version__}",
+        "modelVersion": f"{model_stem}-{ultralytics.__version__}",
+        "modelPath": resolved_model,
         "confidenceThreshold": conf_threshold,
         "processingTimeMs": elapsed_ms,
         "imageDims": {"width": img_w, "height": img_h},
@@ -217,6 +315,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
 
     start_time = time.perf_counter()
     resolved_model = resolve_model_path(model_path)
+    model_stem = os.path.splitext(os.path.basename(resolved_model))[0] or "yolov8n"
     model = YOLO(resolved_model)
 
     cap = cv2.VideoCapture(video_path)
@@ -258,18 +357,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
                     confidence = float(box.conf[0].item())
                     raw_label = model.names.get(cls_id, f"class_{cls_id}").lower()
 
-                    if raw_label in HUMAN_CLASSES:
-                        canonical_label = 'human'
-                        species = 'Homo sapiens'
-                    elif raw_label in VEHICLE_CLASSES:
-                        canonical_label = 'vehicle'
-                        species = raw_label.capitalize()
-                    elif raw_label in ANIMAL_CLASSES:
-                        canonical_label = 'animal'
-                        species = raw_label.capitalize()
-                    else:
-                        canonical_label = 'other'
-                        species = raw_label.capitalize()
+                    canonical_label, species = map_raw_label_to_taxonomy(raw_label)
 
                     active_thresh = conf_threshold
                     if threshold_overrides:
@@ -298,7 +386,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
                                     "height": norm_h
                                 },
                                 "videoTimestamp": frame_time_s,
-                                "model": f"YOLOv8n-{ultralytics.__version__}"
+                                "model": f"{model_stem}-{ultralytics.__version__}"
                             }
                             frame_dets.append(det_item)
                             frame_score += confidence
@@ -336,7 +424,8 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
         "totalFrames": total_frames,
         "imageDims": {"width": w, "height": h},
         "keyframePath": saved_keyframe,
-        "modelVersion": f"yolov8n-{ultralytics.__version__}",
+        "modelVersion": f"{model_stem}-{ultralytics.__version__}",
+        "modelPath": resolved_model,
         "confidenceThreshold": conf_threshold,
         "processingTimeMs": elapsed_ms,
         "detections": best_detections,
@@ -347,10 +436,12 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
 
 def main():
     parser = argparse.ArgumentParser(description="EcoVision ML Preprocessing & Detection Pipeline")
-    parser.add_argument("--action", choices=["preprocess", "detect", "pipeline", "video"], required=True)
+    parser.add_argument("--action", choices=["preprocess", "detect", "pipeline", "video", "embed"], required=True)
     parser.add_argument("--image", required=True, help="Input image or video file path")
     parser.add_argument("--enhanced-output", default=None, help="Output path for CLAHE enhanced image or video keyframe")
-    parser.add_argument("--model", default="yolov8n.pt", help="Path or name of YOLO model")
+    parser.add_argument("--model", default="auto", help="Path or name of YOLO model (default: auto-resolve)")
+    parser.add_argument("--reid-model", default="auto", help="Path or name of ReID ResNet-50 checkpoint")
+    parser.add_argument("--bbox", type=str, default=None, help="JSON normalized bbox {x,y,width,height} for ReID crop")
     parser.add_argument("--threshold", type=float, default=0.25, help="Confidence threshold")
     parser.add_argument("--clip-limit", type=float, default=2.0, help="CLAHE clip limit")
     parser.add_argument("--tile-grid", type=int, default=8, help="CLAHE tile grid size")
@@ -391,6 +482,15 @@ def main():
                 keyframe_output=args.enhanced_output,
                 conf_threshold=args.threshold,
                 threshold_overrides=threshold_overrides
+            )
+            print(json.dumps(res))
+
+        elif args.action == "embed":
+            bbox_dict = json.loads(args.bbox) if args.bbox else None
+            res = run_reid_embedding(
+                args.image,
+                model_path=args.reid_model,
+                bbox=bbox_dict
             )
             print(json.dumps(res))
 

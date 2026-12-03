@@ -1,4 +1,6 @@
 export const ANIMAL_SCHEMA_VERSION = '1.0.0';
+export const REID_EXTENSION_VERSION = '1.1.0';
+export const VALID_PROFILE_STATUSES = ['confirmed', 'candidate', 'merged'];
 
 /**
  * Validates an animal document.
@@ -21,6 +23,10 @@ export function validateAnimal(animal) {
     throw new Error('Animal embedding must be an array of numeric values.');
   }
 
+  if (animal.profileStatus && !VALID_PROFILE_STATUSES.includes(animal.profileStatus)) {
+    throw new Error(`Invalid profileStatus: "${animal.profileStatus}". Allowed: ${VALID_PROFILE_STATUSES.join(', ')}`);
+  }
+
   if (animal.lastSeen) {
     const lastSeenDate = new Date(animal.lastSeen);
     if (isNaN(lastSeenDate.getTime())) {
@@ -36,11 +42,19 @@ export function validateAnimal(animal) {
  */
 export function formatAnimalDocument(animal) {
   const now = new Date().toISOString();
+  const embedding = Array.isArray(animal.embedding) ? animal.embedding : [];
   return {
     schemaVersion: ANIMAL_SCHEMA_VERSION,
+    reidSchemaVersion: REID_EXTENSION_VERSION,
     identity: animal.identity,
     species: animal.species,
-    embedding: Array.isArray(animal.embedding) ? animal.embedding : [],
+    profileStatus: animal.profileStatus || 'confirmed',
+    embedding,
+    embeddingDim: animal.embeddingDim ?? embedding.length,
+    embeddingModel: animal.embeddingModel || (embedding.length >= 128 ? 'ResNet50-ReID-512d' : 'SiameseNet-adapter'),
+    mergedInto: animal.mergedInto || null,
+    splitFrom: animal.splitFrom || null,
+    candidateMatch: animal.candidateMatch || null,
     lastSeen: animal.lastSeen || now,
     sightingCount: typeof animal.sightingCount === 'number' ? animal.sightingCount : 1,
     notes: Array.isArray(animal.notes) ? animal.notes : [],
