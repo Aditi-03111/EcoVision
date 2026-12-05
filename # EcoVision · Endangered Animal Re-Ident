@@ -1,0 +1,38 @@
+# EcoVision · Endangered Animal Re-Identification and Edge-Based Poaching Detection
+
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+  <head>
+    <script type="module">import { injectIntoGlobalHook } from "/@react-refresh";
+injectIntoGlobalHook(window);
+window.$RefreshReg$ = () => {};
+window.$RefreshSig$ = () => (type) => type;</script>
+
+    <script type="module" src="/@vite/client"></script>
+
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EcoVision · Endangered Animal Re-Identification and Edge-Based Poaching Detection</title>
+    <meta name="description" content="AI-based wildlife monitoring system combining Siamese Neural Networks for non-invasive animal re-identification with edge YOLOv8 poaching anomaly detection under day-night domain shift." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'sans-serif'],
+            }
+          }
+        }
+      }
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+  </head>
+  <body class="bg-neutral-950 text-neutral-200 antialiased selection:bg-blue-500/30 selection:text-blue-200 min-h-screen">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx?t=1791724936528"></script>
+  </body>
+</html>

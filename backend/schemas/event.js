@@ -8,6 +8,7 @@ export const VALID_THREAT_LEVELS = ['low', 'medium', 'high'];
 export const VALID_IDENTITY_STATUSES = ['known', 'new', 'uncertain', 'not_applicable'];
 export const VALID_CAMERA_TYPES = ['daylight', 'infrared', 'thermal', 'covert', 'standard'];
 export const VALID_TRIAGE_STATUSES = ['open', 'acknowledged', 'dispatched', 'resolved'];
+export const VALID_INFERENCE_MODES = ['model', 'demo_augmented', 'fallback'];
 
 /**
  * Validates and normalizes an event document.
@@ -49,6 +50,11 @@ export function validateEvent(event) {
 
   if (event.triageStatus && !VALID_TRIAGE_STATUSES.includes(event.triageStatus)) {
     throw new Error(`Invalid triageStatus: "${event.triageStatus}". Allowed: ${VALID_TRIAGE_STATUSES.join(', ')}`);
+  }
+
+  const inferenceMode = event.inferenceMetadata?.inferenceMode;
+  if (inferenceMode && !VALID_INFERENCE_MODES.includes(inferenceMode)) {
+    throw new Error(`Invalid inferenceMode: "${inferenceMode}". Allowed: ${VALID_INFERENCE_MODES.join(', ')}`);
   }
 
   if (event.gps !== undefined && event.gps !== null) {
@@ -130,7 +136,9 @@ export function formatEventDocument(event) {
     inferenceMetadata: event.inferenceMetadata || {
       modelVersion: 'yolov8n',
       confidenceThreshold: 0.25,
-      processingTimeMs: 0
+      processingTimeMs: 0,
+      inferenceMode: 'model',
+      evaluationEligible: true
     },
     rawInference: event.rawInference || null,
     notes: Array.isArray(event.notes) ? event.notes : [],

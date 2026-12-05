@@ -1,23 +1,22 @@
 import React from 'react';
-import { Camera, AlertTriangle, Clock, BadgeCheck } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Camera, Clock3 } from 'lucide-react';
 
-function Metric({ icon, label, value, tone = '' }) {
-  return (
-    <div className={`metric ${tone}`}>
-      {React.cloneElement(icon, { size: 20 })}
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
+const METRICS = [
+  { key: 'total', label: 'Total events', icon: Camera, tone: 'sage' },
+  { key: 'highThreat', label: 'High threat', icon: AlertTriangle, tone: 'red' },
+  { key: 'pending', label: 'Pending review', icon: Clock3, tone: 'amber' },
+  { key: 'knownAnimals', label: 'Known-animal sightings', icon: BadgeCheck, tone: 'blue' }
+];
 
 export function SummaryStats({ summary }) {
   return (
-    <section className="stats">
-      <Metric icon={<Camera />} label="Events" value={summary.total} />
-      <Metric icon={<AlertTriangle />} label="High threat" value={summary.highThreat} tone="danger" />
-      <Metric icon={<Clock />} label="Pending" value={summary.pending} />
-      <Metric icon={<BadgeCheck />} label="Known animals" value={summary.knownAnimals} tone="good" />
+    <section className="dashboard-stats" aria-label="Observation summary">
+      {METRICS.map(({ key, label, icon: Icon, tone }) => (
+        <div className={`dashboard-metric ${tone}`} key={key}>
+          <span className="dashboard-metric-icon"><Icon size={18} aria-hidden="true" /></span>
+          <div><span>{label}</span><strong>{summary[key] ?? 0}</strong></div>
+        </div>
+      ))}
     </section>
   );
 }

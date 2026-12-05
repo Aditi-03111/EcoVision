@@ -1088,6 +1088,7 @@ button.primary:disabled {
 
 .workspace-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 4px;
   border-radius: 10px;

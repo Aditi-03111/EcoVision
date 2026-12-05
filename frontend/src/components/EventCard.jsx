@@ -1,222 +1,133 @@
 import React, { useState } from 'react';
-import {
-  Clock,
-  MapPin,
-  BadgeCheck,
-  Camera,
-  Check,
-  X,
-  ShieldAlert,
-  Sparkles,
-  Play,
-  Film,
-  RotateCcw,
-  Tag,
-  Trash2
-} from 'lucide-react';
+import { Camera, Check, ChevronDown, Clock3, Film, ImageOff, MapPin, Play, Trash2, X } from 'lucide-react';
 import { formatDate, iconFor } from '../utils/formatters.jsx';
 
-const FALLBACK_IMAGES = {
-  tiger: 'https://images.unsplash.com/photo-1561731216-c3a4d99437d5?q=80&w=800&auto=format&fit=crop',
-  elephant: 'https://images.unsplash.com/photo-1557050543-4d5f4e07ef46?q=80&w=800&auto=format&fit=crop',
-  rhino: 'https://images.unsplash.com/photo-1575550959106-5a7defe28b56?q=80&w=800&auto=format&fit=crop',
-  vehicle: 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?q=80&w=800&auto=format&fit=crop',
-  default: 'https://images.unsplash.com/photo-1534177616072-ef7dc120449d?q=80&w=800&auto=format&fit=crop'
-};
+const percent = (value) => Number.isFinite(value) ? `${Math.round(value * 100)}%` : '—';
+const readable = (value) => value?.replaceAll('_', ' ');
+const detectionName = ({ label, species }) => label === 'human' ? 'Person' : species || label;
 
 export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
-  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [missingImage, setMissingImage] = useState(false);
+  const detections = event.detections ?? [];
   const identity = event.animalIdentity;
-  const speciesKey = (identity?.species || event.detections?.[0]?.species || '').toLowerCase();
-  const fallbackUrl = FALLBACK_IMAGES[speciesKey] || (event.threatLevel === 'medium' ? FALLBACK_IMAGES.vehicle : FALLBACK_IMAGES.default);
-  const isVideo = event.mediaType === 'video' || !!event.videoPath;
-  const videoTimestamp = event.detections?.find(d => d.videoTimestamp !== undefined)?.videoTimestamp;
+  const metadata = event.inferenceMetadata;
+  const mode = metadata?.inferenceMode || 'model';
+  const isSeeded = event._id.startsWith('seed-event-');
+  const isVideo = event.mediaType === 'video' || Boolean(event.videoPath);
+  const videoTimestamp = detections.find(({ videoTimestamp: offset }) => Number.isFinite(offset))?.videoTimestamp;
+  const detailedDetections = detections.filter(({ reid, videoTimestamp: offset }) => reid?.identity || Number.isFinite(offset));
+  const title = identity?.species || (detections.length ? detectionName(detections[0]) : 'No detections');
+  const gps = event.gps;
+  const coordinates = Number.isFinite(gps?.lat) && Number.isFinite(gps?.lng)
+    ? `${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}`
+    : null;
 
   return (
-    <article
-      id={`event-${event._id}`}
-      className={`event-card threat-${event.threatLevel} ${isHighlighted ? 'highlighted-event' : ''}`}
-    >
-      {/* Thumbnail or Video Player */}
-      <div className="thumb-wrap">
-        {isVideo && isPlayingVideo ? (
-          <div className="relative w-full h-full bg-black">
-            <video
-              src={event.videoPath}
-              controls
-              autoPlay
-              className="w-full h-full object-contain"
-            />
-            <button
-              onClick={() => setIsPlayingVideo(false)}
-              className="absolute top-2 right-2 bg-neutral-900/80 text-white rounded-full p-1 hover:bg-neutral-800 text-xs flex items-center gap-1 px-2"
-            >
-              <RotateCcw size={12} /> Keyframe
-            </button>
-          </div>
+    <article id={`event-${event._id}`} className={`observation-card ${isHighlighted ? 'is-highlighted' : ''}`}>
+      <div className="evidence-preview">
+        {playing ? (
+          <>
+            <video src={event.videoPath} controls autoPlay playsInline />
+            <button type="button" className="evidence-action" onClick={() => setPlaying(false)}>Show keyframe</button>
+          </>
         ) : (
           <>
-            <img
-              src={event.imagePath}
-              alt={event.originalName}
-              onError={(e) => {
-                e.currentTarget.onerror = null;
-                e.currentTarget.src = fallbackUrl;
-              }}
-            />
-
-            {/* Video Play Overlay */}
-            {isVideo && (
-              <button
-                onClick={() => setIsPlayingVideo(true)}
-                className="video-play-overlay group"
-                aria-label="Play camera-trap video clip"
-              >
-                <div className="play-button-circle group-hover:scale-110 transition-transform">
-                  <Play size={20} className="fill-white text-white ml-0.5" />
-                </div>
-                <span className="video-duration-tag">
-                  {event.mediaDuration ? `${event.mediaDuration}s Video` : 'Play Clip'}
-                </span>
-              </button>
-            )}
-
-            {/* AI Bounding Box Overlays */}
-            {(!isVideo || !isPlayingVideo) && event.detections.map((detection) => (
-              <div
-                key={detection.id}
-                className={`bbox ${detection.label}`}
-                style={{
-                  left: `${detection.bbox.x}%`,
-                  top: `${detection.bbox.y}%`,
-                  width: `${detection.bbox.width}%`,
-                  height: `${detection.bbox.height}%`
-                }}
-              >
-                <span className="bbox-label">
-                  {detection.label === 'human'
-                    ? '👤 Human'
-                    : detection.label === 'vehicle'
-                    ? '🚗 Vehicle'
-                    : `🐾 ${detection.species || 'Wildlife'}`} {Math.round(detection.confidence * 100)}%
-                </span>
+            {event.imagePath && !missingImage ? (
+              <div className="evidence-frame">
+                <img src={event.imagePath} alt={`Observation at ${event.location}`} loading="lazy" onError={() => setMissingImage(true)} />
+                {detections.filter(({ bbox }) => bbox).map((detection) => (
+                  <div key={detection.id} className={`bbox ${detection.label}`} style={{
+                    left: `${detection.bbox.x}%`, top: `${detection.bbox.y}%`,
+                    width: `${detection.bbox.width}%`, height: `${detection.bbox.height}%`
+                  }}>
+                    <span className="bbox-label">{detectionName(detection)} {percent(detection.confidence)}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-
-            <div className="thumb-gradient" />
-            <span className="thumb-mode-badge">
-              {isVideo ? <Film size={11} className="text-blue-400" /> : <Camera size={11} className="text-emerald-400" />}
-              {isVideo ? 'Video Keyframe' : (event.preprocessing?.mode ? event.preprocessing.mode.replace('_', ' ') : 'Camera Trap')}
+            ) : (
+              <div className="evidence-empty"><ImageOff size={24} />Preview unavailable</div>
+            )}
+            <span className="evidence-type">
+              {isVideo ? <Film size={13} /> : <Camera size={13} />}
+              {event.originalName === 'live-frame.jpg' ? 'Live scan' : isVideo ? 'Video keyframe' : 'Photo'}
             </span>
+            {event.videoPath && (
+              <button type="button" className="evidence-action" onClick={() => setPlaying(true)}><Play size={14} /> Play clip</button>
+            )}
           </>
         )}
       </div>
 
-      {/* Main Metadata & Event Intelligence */}
-      <div className="event-main">
-        <div className="event-title">
+      <div className="observation-card-body">
+        <div className="observation-card-heading">
           <div>
-            <h3>
-              {identity ? `${identity.species} · ${identity.identity}` : (event.detections?.[0]?.label === 'human' ? 'Human Intrusion Detected' : event.detections?.[0]?.species || 'Wildlife Activity')}
-            </h3>
-            <p className="filename-sub">{event.originalName} · {event.inferenceMetadata?.modelVersion || 'YOLOv8'}</p>
+            <h3>{title}</h3>
+            <p><MapPin size={14} />{event.location}</p>
           </div>
-          <span className={`pill ${event.threatLevel}`}>
-            {event.threatLevel === 'high' && <ShieldAlert size={12} className="inline mr-1" />}
-            {event.threatLevel} threat
-          </span>
+          <span className={`dashboard-threat ${event.threatLevel}`}>{event.threatLevel} threat</span>
+        </div>
+        <div className="observation-time">
+          <span><Clock3 size={14} />{formatDate(event.timestamp)}</span>
+          {Number.isFinite(videoTimestamp) && <span><Film size={14} />At {videoTimestamp.toFixed(1)}s</span>}
         </div>
 
-        {/* Highlighted Virtual ID Badge */}
-        {identity && (
-          <div className="virtual-id-banner">
-            <span className="virtual-id-pill">
-              <Tag size={12} />
-              Virtual ID: <strong>{identity.identity}</strong>
-            </span>
-            <span className="virtual-id-similarity">
-              Biometric Similarity: <strong>{identity.similarity ? Math.round(identity.similarity * 100) : 0}%</strong>
-            </span>
-            <span className="virtual-id-status">
-              Status: <BadgeCheck size={12} className="inline text-emerald-400" />{' '}
-              {identity.profileStatus === 'candidate' || identity.status === 'uncertain'
-                ? 'Candidate (Pending Review)'
-                : (identity.status || 'Verified')}
-            </span>
-          </div>
-        )}
-
-        <div className="meta-grid">
-          <span><Clock size={14} />{formatDate(event.timestamp)}</span>
-          <span>
-            <MapPin size={14} />
-            {event.location}
-            {event.gps && ` (${event.gps.lat.toFixed(3)}, ${event.gps.lng.toFixed(3)})`}
-          </span>
-          <span><BadgeCheck size={14} />{(event.identityStatus || '').replace('_', ' ')}</span>
-          {videoTimestamp !== undefined && videoTimestamp !== null && (
-            <span className="video-stamp-tag">
-              <Film size={14} className="text-blue-400" />
-              Sighted at {Number(videoTimestamp).toFixed(1)}s
-            </span>
-          )}
-          <span><Sparkles size={14} />Score {event.preprocessing?.contrastScore ? (event.preprocessing.contrastScore * 100).toFixed(0) + '%' : 'CLAHE'}</span>
-        </div>
-
-        <div className="detections">
-          {event.detections.map((detection) => (
-            <span key={detection.id} className={`det-tag det-${detection.label}`}>
-              {iconFor(detection.label)}
-              <strong>{detection.species || detection.label}</strong> {Math.round(detection.confidence * 100)}%
-              {detection.reid ? ` · ${detection.reid.identity} (${Math.round((detection.reid.similarity || 0.95) * 100)}%)` : ''}
-              {detection.videoTimestamp !== undefined && ` [${Number(detection.videoTimestamp).toFixed(1)}s]`}
+        <div className="observation-detections" aria-label="Detected objects">
+          {detections.map((detection) => (
+            <span key={detection.id} className={`object-chip ${detection.label}`}>
+              {iconFor(detection.label)} {detectionName(detection)} <strong>{percent(detection.confidence)}</strong>
             </span>
           ))}
         </div>
-
-        {event.notes && event.notes.length > 0 && (
-          <p className="event-note">"{event.notes[0]}"</p>
+        {identity && (
+          <p className="observation-identity">
+            <strong>{identity.identity}</strong>
+            {Number.isFinite(identity.similarity) && <span>{percent(identity.similarity)} identity match</span>}
+            <span>{identity.profileStatus === 'candidate' || identity.status === 'uncertain' ? 'Candidate' : readable(identity.status)}</span>
+          </p>
         )}
-      </div>
-
-      {/* Review Actions */}
-      <div className="review">
-        <select
-          value={event.reviewStatus}
-          onChange={(e) => onStatus(event._id, e.target.value)}
-          aria-label="Update review status"
-        >
-          <option value="pending">Pending</option>
-          <option value="reviewed">Reviewed</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="rejected">Rejected (FP)</option>
-        </select>
-        <button
-          onClick={() => onStatus(event._id, 'confirmed')}
-          title="Confirm this observation"
-          className={event.reviewStatus === 'confirmed' ? 'confirmed-btn' : ''}
-        >
-          <Check size={18} />
-        </button>
-        <button
-          onClick={() => onStatus(event._id, 'rejected')}
-          title="Mark as false positive (rejected)"
-          className={event.reviewStatus === 'rejected' ? 'delete-btn' : ''}
-          aria-label="Reject false positive"
-        >
-          <X size={16} />
-        </button>
-        {onDelete && (
-          <button
-            type="button"
-            onClick={() => onDelete(event._id)}
-            title="Delete this observation event"
-            className="delete-btn"
-            aria-label="Delete event"
-          >
-            <Trash2 size={16} />
-          </button>
+        {(isSeeded || mode !== 'model') && (
+          <p className="observation-mode">{isSeeded ? 'Seeded example' : `${readable(mode)} output`}</p>
         )}
+
+        <div className="observation-review">
+          <details className="observation-details">
+            <summary>Output details <ChevronDown size={14} /></summary>
+            <dl>
+              <dt>Source file</dt><dd>{event.originalName || '—'}</dd>
+              <dt>Detector</dt><dd>{metadata?.modelVersion || '—'}</dd>
+              <dt>Inference</dt><dd>{isSeeded ? 'Seeded example' : readable(mode)}</dd>
+              <dt>Threshold</dt><dd>{percent(metadata?.confidenceThreshold)}</dd>
+              <dt>Inference time</dt><dd>{Number.isFinite(metadata?.processingTimeMs) ? `${Math.round(metadata.processingTimeMs)} ms` : '—'}{metadata?.device && ` · ${metadata.device}`}</dd>
+              {event.preprocessing?.method && <><dt>Preprocessing</dt><dd>{event.preprocessing.method}</dd></>}
+              {Number.isFinite(event.preprocessing?.contrastScore) && <><dt>Contrast score</dt><dd>{percent(event.preprocessing.contrastScore)}</dd></>}
+              {coordinates && <><dt>Coordinates</dt><dd>{coordinates}{gps.source && ` · ${readable(gps.source)}`}</dd></>}
+              {detailedDetections.length > 0 && <>
+                <dt>Objects</dt>
+                <dd><ul>{detailedDetections.map((detection) => (
+                  <li key={detection.id}>
+                    {detectionName(detection)}
+                    {Number.isFinite(detection.videoTimestamp) && ` · at ${detection.videoTimestamp.toFixed(1)}s`}
+                    {detection.reid?.identity && ` · ${detection.reid.identity}`}
+                    {Number.isFinite(detection.reid?.similarity) && ` · ${percent(detection.reid.similarity)} identity match`}
+                  </li>
+                ))}</ul></dd>
+              </>}
+              {event.notes?.length > 0 && <><dt>Notes</dt><dd>{event.notes.join(' · ')}</dd></>}
+            </dl>
+          </details>
+          <div className="observation-review-actions">
+            <select value={event.reviewStatus} aria-label="Update review status" onChange={(change) => onStatus(event._id, change.target.value)}>
+              <option value="pending">Pending review</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="rejected">False positive</option>
+            </select>
+            <button className="dashboard-icon" type="button" aria-label="Confirm observation" title="Confirm observation" onClick={() => onStatus(event._id, 'confirmed')}><Check size={16} /></button>
+            <button className="dashboard-icon" type="button" aria-label="Reject false positive" title="Reject false positive" onClick={() => onStatus(event._id, 'rejected')}><X size={16} /></button>
+            {onDelete && <button className="dashboard-icon destructive" type="button" aria-label="Delete event" title="Delete event" onClick={() => onDelete(event._id)}><Trash2 size={16} /></button>}
+          </div>
+        </div>
       </div>
     </article>
   );

@@ -1,6 +1,6 @@
 # EcoVision
 
-**EcoVision** is an AI-powered camera-trap wildlife monitoring and anti-poaching platform built with React, Node.js/Express, Python (OpenCV, Ultralytics YOLOv8, PyTorch/Torchvision), and Leaflet. It processes camera-trap photos and videos through OpenCV CLAHE contrast enhancement, configurable YOLOv8 object detection, ResNet-50 animal re-identification (with heuristic fallback), rule-based poaching threat alerting (Telegram + Email), an interactive Leaflet hot-spot heatmap, and a reviewer feedback loop that exports a curated Gold Dataset.
+**EcoVision** is a wildlife monitoring and anti-poaching prototype. Upload camera-trap media or pair a phone camera with the laptop dashboard for live video and labeled detections. The detection pipeline uses OpenCV CLAHE, YOLOv8, and ResNet-50 animal re-identification with a heuristic fallback. Reviewers can triage high-threat events, inspect sightings on a Leaflet map, and export reviewed data for evaluation and training.
 
 ---
 
@@ -8,7 +8,8 @@
 
 ```mermaid
 flowchart TD
-    UI["React + Vite Dashboard\n(Events, Triage Queue, Leaflet Heatmap, ReID Profiles, Evaluation)"]
+    Phone["Phone browser\n(Rear camera and interval scans)"]
+    UI["React + Vite Dashboard\n(Events, Live Scanner, Triage, Map, Profiles, Evaluation)"]
     API["Express 5 REST API\n(backend/index.js)"]
     Prep["OpenCV CLAHE Preprocessing\n(backend/services/preprocess.js -> pipeline.py)"]
     Det["YOLOv8 Wildlife Detector\n(backend/services/detection.js -> pipeline.py)"]
@@ -21,6 +22,10 @@ flowchart TD
     TrainReID["ml/reid/\n(ResNet-50 Triplet/Siamese on ATRW)"]
 
     UI <-->|REST / JSON + Multipart Upload| API
+    Phone -->|Sampled JPEG frames| API
+    Phone <-->|WebRTC video and detection overlays| UI
+    API -.->|SSE pairing signals and event updates| UI
+    API -.->|SSE pairing signals| Phone
     API --> Prep --> Det --> ReID --> Threat --> Store
     Threat -->|High Threat| Alerts
     Store --> UI
@@ -54,6 +59,7 @@ flowchart TD
 │   │   ├── detection.js              # Node-to-Python YOLO bridge + geometry normalization
 │   │   ├── evaluation.js             # Confusion matrix, per-class AP, camera FP rates
 │   │   ├── goldDataset.js            # Exports confirmed/rejected events to YOLO + ReID crops
+│   │   ├── liveScanner.js            # SSE event updates, WebRTC signaling, and scan cooldown
 │   │   ├── preprocess.js             # Node-to-Python OpenCV CLAHE bridge
 │   │   └── reid.js                   # 512-d cosine similarity ReID + candidate flow + fallback
 │   ├── utils/geometry.js             # [0, 100]% bounding-box normalization & validation
@@ -65,7 +71,8 @@ flowchart TD
 │   │   ├── EventCard.jsx             # Detection overlays, ReID badge, review & reject controls
 │   │   ├── HotspotMapPanel.jsx       # Leaflet hot-spot heatmap with time-of-day filters
 │   │   ├── RangerTriageQueue.jsx     # Threat + recency sorted triage queue & alert log
-│   │   ├── Sidebar.jsx               # Upload form (media, location, GPS, demo presets)
+│   │   ├── LiveScanner.jsx           # Phone pairing, video preview, and labeled boxes
+│   │   ├── Sidebar.jsx               # Workspace navigation and observation upload dialog
 │   │   └── ...
 │   └── App.jsx
 ├── ml/
@@ -82,13 +89,13 @@ flowchart TD
 ## Setup & Running Locally
 
 ### 1. Prerequisites
-- **Node.js** `>= 20` and `npm`
+- **Node.js** `20.19+` or `22.12+` and `npm`
 - **Python** `>= 3.10` with `opencv-python`, `numpy`, `ultralytics`, `torch`, `torchvision`, `pillow`
 
 ### 2. Install Dependencies
 
 ```bash
-npm install
+npm ci
 pip install opencv-python numpy ultralytics torch torchvision pillow
 ```
 
@@ -105,6 +112,24 @@ Or run them separately:
 - **Frontend Client:** `npm run frontend` (port `5173`)
 - **Production Build:** `npm run build`
 
+#### Try the Live Scanner
+
+1. Connect the phone and laptop to the same Wi-Fi. Open the laptop's **HTTPS network address**, select **Open Dashboard → Live Scanner**, then click **Start Live View**.
+2. Open the full **Phone link** in your phone's browser. Check that the pairing codes match, select **Start camera**, and allow camera access. No phone app is required.
+3. The laptop displays the camera feed with species labels and confidence scores. Saved observations update the Events Feed, Triage Queue, and Hot-Spot Map automatically. Use **Capture or upload** on the phone to set the camera location or GPS.
+
+The scanner samples frames at intervals and saves an event when it detects animals, people, or vehicles. A 30-second cooldown suppresses repeated sets of labels from the same session and location. If the laptop says **Waiting for phone**, leave that tab open and open the link from that tab on the phone.
+
+The phone camera needs a trusted HTTPS address. For a local demo, use [mkcert](https://github.com/FiloSottile/mkcert#mobile-devices) to create a certificate for the laptop's Wi-Fi IP. Trust the public CA certificate on your test phone and keep the private keys on the laptop. Start EcoVision with the host certificate and key:
+
+```bash
+ECOVISION_TLS_CERT=/path/to/cert.pem ECOVISION_TLS_KEY=/path/to/key.pem npm run dev
+```
+
+Use Vite's displayed **Network** address, usually `https://<laptop-wi-fi-ip>:5173`. For one-off capture over plain LAN HTTP, open **New observation → Take photo → Analyze image** in the phone's browser.
+
+The repository includes baseline YOLOv8n weights. For live tiger and other wildlife-specific labels, add your trained `yolov8_wildlife.pt` to `backend/ml/weights/`, or point `ECOVISION_YOLO_WEIGHTS` to your checkpoint. The live scanner requires real detector output. The upload workflow may show demo or fallback results, which are labeled on the event card.
+
 ### 4. Run Automated Tests
 
 ```bash
@@ -119,6 +144,7 @@ npm test
 | `ECOVISION_YOLO_WEIGHTS` | Override YOLOv8 weights path | Auto (`yolov8_wildlife.pt` → `yolov8n.pt`) |
 | `ECOVISION_REID_WEIGHTS` | Override ResNet-50 ReID checkpoint path | `backend/ml/weights/reid_resnet50.pt` |
 | `ECOVISION_REID_THRESHOLD` | Cosine similarity match threshold | `0.78` (trained) / `0.88` (heuristic) |
+| `ECOVISION_TLS_CERT`, `ECOVISION_TLS_KEY` | Vite certificate and private key paths for trusted local HTTPS | Unset (HTTP) |
 | `ECOVISION_ALERTS_MOCK` | `true` for demo mock alerts, `false` for live | `true` (via `backend/config/alerts.json`) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Live Telegram Bot credentials | Unset (mock mode) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ALERT_EMAIL_TO` | Live SMTP email alert credentials | Unset (mock mode) |
@@ -140,7 +166,7 @@ python3 ml/training/train_yolo.py --data ml/training/datasets/wildlife_yolo/data
 # 3. Evaluate baseline (yolov8n.pt) vs fine-tuned (yolov8_wildlife.pt): Precision, Recall, mAP@50, mAP@50-95
 python3 ml/training/evaluate_yolo.py --dataset-dir ml/training/datasets/wildlife_yolo --split test
 ```
-Colab notebook: [EcoVision_YOLOv8_Wildlife_Training.ipynb](file:///Users/aditi/Desktop/mini%20proj/ml/training/EcoVision_YOLOv8_Wildlife_Training.ipynb)
+Colab notebook [EcoVision_YOLOv8_Wildlife_Training.ipynb](ml/training/EcoVision_YOLOv8_Wildlife_Training.ipynb)
 
 ### Wildlife ReID Training (`ml/reid/`)
 ResNet-50 backbone with 512-dim L2-normalized embeddings trained via Batch-Hard Triplet or Siamese cosine loss.
@@ -152,24 +178,27 @@ python3 ml/reid/train_reid.py --create-demo --loss triplet --epochs 25
 # 2. Evaluate Rank-1, Rank-5, and mAP
 python3 ml/reid/evaluate_reid.py --create-demo --weights backend/ml/weights/reid_resnet50.pt
 ```
-Colab notebook: [EcoVision_ReID_Training.ipynb](file:///Users/aditi/Desktop/mini%20proj/ml/reid/EcoVision_ReID_Training.ipynb)
+Colab notebook [EcoVision_ReID_Training.ipynb](ml/reid/EcoVision_ReID_Training.ipynb)
 
 ### Evaluation Report Notebook (`ml/evaluation/`)
-- [EcoVision_Evaluation_Report.ipynb](file:///Users/aditi/Desktop/mini%20proj/ml/evaluation/EcoVision_Evaluation_Report.ipynb) inspects confusion matrices, per-class AP, and false positives per camera.
+- [EcoVision_Evaluation_Report.ipynb](ml/evaluation/EcoVision_Evaluation_Report.ipynb) inspects confusion matrices, per-class AP, and false positives per camera.
 
 ---
 
-## Screenshots & Dashboard Views
+## Dashboard Views
 
-Launch `npm run dev` and open `http://localhost:5173` → **Open Dashboard** to access all five workspace tabs. Save captured screenshots into `docs/screenshots/` for documentation/presentations:
+Select **Open Dashboard** to access the six views. **New observation** opens the photo/video upload form, demo clips, and camera metadata fields.
 
-| View | Description | Suggested Capture Path |
-| :--- | :--- | :--- |
-| **Events Feed** | Camera-trap detections with `[0,100]%` bounding boxes, CLAHE scores, ReID Virtual IDs, and review controls (`Pending`, `Reviewed`, `Confirmed`, `Rejected (FP)`) | `docs/screenshots/events-feed.png` |
-| **Triage Queue** | Incidents prioritized by threat level (`high` → `medium` → `low`) and recency, with `Acknowledge`, `Dispatch Ranger`, `Resolve`, and Telegram/Email dispatch logs | `docs/screenshots/triage-queue.png` |
-| **Hot-Spot Map** | Interactive Leaflet map with radial poaching hot-spot heatmap overlay and time-of-day filters (`Dawn`, `Day`, `Dusk`, `Night`) | `docs/screenshots/hotspot-map.png` |
-| **Animal Profiles** | Candidate profiles pending review, confirm button, same-species profile merge, and event-level split drawer | `docs/screenshots/animal-profiles.png` |
-| **Evaluation** | Baseline vs. fine-tuned metrics, ReID Rank-1/5/mAP, 8×8 confusion matrix, per-class AP, camera FP table, and Gold Dataset export button | `docs/screenshots/evaluation.png` |
+| View | Description |
+| :--- | :--- |
+| **Events Feed** | Search by species, camera, or ID. Filter by threat or review status and expand **Output details** for detector, inference time, preprocessing, GPS, and re-identification data. |
+| **Live Scanner** | Pair a phone, monitor connection status, and watch the video with detection boxes on the laptop. |
+| **Triage Queue** | Review incidents sorted by threat and recency. Acknowledge, dispatch, or resolve incidents and inspect alert logs. |
+| **Hot-Spot Map** | View sightings and incident overlays with high-threat and time-of-day filters. |
+| **Animal Profiles** | Review candidates, confirm identities, and merge or split profiles. |
+| **Evaluation** | Review per-class AP, confusion matrices, ReID metrics, and camera false positives. Export reviewed observations as the Gold Dataset. |
+
+The project manuscript and architecture figure are available in [output/](output/).
 
 ---
 
@@ -187,10 +216,19 @@ Base URL: `http://localhost:4000`
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/events` | List events sorted newest-first. Optional query filters: `?status=pending\|reviewed\|confirmed\|rejected`, `?threat=low\|medium\|high`. |
+| `GET` | `/api/events/stream` | SSE stream. New saved observations emit an `event-change` message containing the event ID. |
 | `GET` | `/api/events/:id` | Retrieve a single event by ID. |
 | `POST` | `/api/upload` | `multipart/form-data` (`image` file up to 100 MB, optional `location`, `timestamp`, `cameraType`, `threshold`, `lat`, `lng`). Runs CLAHE → YOLOv8 → ReID → threat classification → auto High Threat alerts. |
 | `PATCH` | `/api/events/:id/review` | Update review status (`{ reviewStatus: "pending" \| "reviewed" \| "confirmed" \| "rejected" }`). |
 | `DELETE` | `/api/events/:id` | Delete an event by ID. |
+
+### Live Scanner
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/scanner/:room/signals?role=camera\|viewer` | Subscribe to WebRTC pairing signals. Each room allows one camera and one viewer. |
+| `POST` | `/api/scanner/:room/signals` | Relay a `ready`, `watch`, `offer`, or `answer` message. Offers and answers include SDP. |
+| `POST` | `/api/scanner/:room/frame` | Scan a JPEG up to 1 MB using multipart field `image`. Returns detections and the saved event ID, or a null ID when no event was saved. |
 
 ### Ranger Triage & Alerting
 | Method | Endpoint | Description |

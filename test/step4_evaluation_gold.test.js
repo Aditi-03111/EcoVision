@@ -102,6 +102,18 @@ describe('Step 4: Evaluation Metrics, Confusion Matrix & Gold Dataset Export', (
       assert.equal(fs.existsSync(cropPath), true);
       assert.equal(fs.existsSync(path.join(tmpDir, 'yolo/data.yaml')), true);
       assert.equal(fs.existsSync(path.join(tmpDir, 'gold_manifest.json')), true);
+
+      const demoOnly = await exportGoldDataset([
+        {
+          ...sampleEvents[0],
+          _id: 'evt-demo-1',
+          inferenceMetadata: { inferenceMode: 'demo_augmented', evaluationEligible: false }
+        }
+      ], {
+        outputDir: path.join(tmpDir, 'demo-excluded'),
+        cropImages: false
+      });
+      assert.equal(demoOnly.summary.totalEligibleEvents, 0);
     } finally {
       await fsp.rm(tmpDir, { recursive: true, force: true });
     }

@@ -16,6 +16,10 @@ import { getPublicAlertsConfig, updateAlertsConfig, resetAlertsConfig } from './
 import { dispatchHighThreatAlerts, getRecentAlertLog } from './services/alerting.js';
 import { exportGoldDataset } from './services/goldDataset.js';
 import { buildEvaluationSummary } from './services/evaluation.js';
+import {
+  installLiveScannerRoutes, publishEventChange, isScannerRoom, beginScannerFrame,
+  endScannerFrame, scannerEventKey, shouldSaveScannerEvent, markScannerEventSaved
+} from './services/liveScanner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,6 +57,11 @@ const upload = multer({
     }
   }
 });
+const scannerUpload = multer({
+  dest: uploadsDir,
+  limits: { fileSize: 1024 * 1024, fields: 5, fieldSize: 512 },
+  fileFilter: (_req, file, cb) => cb(null, file.mimetype === 'image/jpeg')
+});
 
 const sampleVideosDir = path.join(rootDir, 'sample_videos');
 
@@ -63,6 +72,7 @@ app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(uploadsDir));
 app.use('/sample_videos', express.static(sampleVideosDir));
+installLiveScannerRoutes(app);
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -118,11 +128,14 @@ app.get('/api/summary', async (_req, res, next) => {
   }
 });
 
-app.post('/api/upload', (req, res, next) => {
-  upload.single('image')(req, res, (err) => {
+app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
+  const { room } = req.params;
+  if (room && !isScannerRoom(room)) return res.status(400).json({ error: 'Invalid scanner session.' });
+  const uploader = room ? scannerUpload : upload;
+  uploader.single('image')(req, res, (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        res.status(400).json({ error: 'File size exceeds maximum limit of 100MB.' });
+        res.status(400).json({ error: room ? 'Scan frame exceeds 1 MB.' : 'File size exceeds maximum limit of 100MB.' });
         return;
       }
       res.status(400).json({ error: err.message || 'File upload error.' });
@@ -131,10 +144,18 @@ app.post('/api/upload', (req, res, next) => {
     next();
   });
 }, async (req, res, next) => {
+  const { room } = req.params;
+  let scanning = false;
+  let keepFrame = false;
+  let finalPath;
   try {
     if (!req.file) {
       res.status(400).json({ error: 'Image file is required.' });
       return;
+    }
+    if (room) {
+      scanning = beginScannerFrame(room);
+      if (!scanning) return res.status(429).json({ error: 'A scan is already running.' });
     }
 
     const location = (req.body.location?.trim()) || 'Unspecified camera trap';
@@ -177,11 +198,12 @@ app.post('/api/upload', (req, res, next) => {
       return;
     }
 
-    const originalName = req.file.originalname;
+    const originalName = room ? 'live-frame.jpg' : req.file.originalname;
     const ext = path.extname(originalName) || '.jpg';
     const finalName = `${req.file.filename}${ext}`;
-    const finalPath = path.join(uploadsDir, finalName);
-    await fs.rename(req.file.path, finalPath);
+    const mediaPath = path.join(uploadsDir, finalName);
+    await fs.rename(req.file.path, mediaPath);
+    finalPath = mediaPath;
 
     const input = {
       path: finalPath,
@@ -203,12 +225,28 @@ app.post('/api/upload', (req, res, next) => {
       thresholdOverride
     });
 
+    let scannerKey;
+    if (room) {
+      if (res.destroyed) return;
+      if (detectionResult.inferenceMode !== 'model') {
+        return res.status(503).json({ error: 'Live inference is unavailable. Check the Python detector and model weights.' });
+      }
+      const detections = detectionResult.detections.filter(({ label }) =>
+        ['animal', 'human', 'vehicle'].includes(label));
+      detectionResult.detections = detections;
+      scannerKey = scannerEventKey(room, location, detections);
+      if (!detections.length || !shouldSaveScannerEvent(scannerKey)) {
+        return res.json({ detections, eventId: null });
+      }
+    }
+
     // 3. Animal Re-Identification and Taxonomy matching
     const reid = await identifyAnimals({
       detections: detectionResult.detections,
       image: { ...input, preprocessing },
       store
     });
+    if (room && res.destroyed) return;
 
     const threatLevel = classifyThreat(reid.detections);
 
@@ -239,20 +277,36 @@ app.post('/api/upload', (req, res, next) => {
         modelVersion: detectionResult.modelVersion,
         confidenceThreshold: detectionResult.confidenceThreshold,
         processingTimeMs: detectionResult.processingTimeMs,
-        device: detectionResult.device || 'CPU'
+        device: detectionResult.device || 'CPU',
+        inferenceMode: detectionResult.inferenceMode || 'model',
+        evaluationEligible: detectionResult.evaluationEligible !== false
       },
       rawInference: detectionResult.rawInference,
       notes: []
     });
 
-    if (threatLevel === 'high') {
-      await dispatchHighThreatAlerts(event, { store });
-      event = (await store.getEventById(event._id)) || event;
+    keepFrame = true;
+    if (scannerKey) markScannerEventSaved(scannerKey);
+    try {
+      if (threatLevel === 'high') {
+        await dispatchHighThreatAlerts(event, { store });
+        event = (await store.getEventById(event._id)) || event;
+      }
+    } finally {
+      publishEventChange(event);
     }
 
-    res.status(201).json(event);
+    res.status(201).json(room ? { detections: event.detections, eventId: event._id } : event);
   } catch (error) {
     next(error);
+  } finally {
+    if (room && req.file && !keepFrame) {
+      const files = finalPath
+        ? [finalPath, path.join(uploadsDir, `clahe_${path.basename(finalPath)}`)]
+        : [req.file.path];
+      await Promise.allSettled(files.map((file) => fs.rm(file, { force: true })));
+    }
+    if (scanning) endScannerFrame(room);
   }
 });
 

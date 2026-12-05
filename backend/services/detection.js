@@ -90,7 +90,9 @@ export async function detectObjects({
         modelVersion: `${result.modelVersion}-demo-augmented`,
         confidenceThreshold: activeThreshold,
         processingTimeMs: result.processingTimeMs,
-        device: 'CPU'
+        device: 'CPU',
+        inferenceMode: 'demo_augmented',
+        evaluationEligible: false
       };
     }
 
@@ -103,7 +105,9 @@ export async function detectObjects({
       modelVersion: result.modelVersion || 'yolov8n',
       confidenceThreshold: activeThreshold,
       processingTimeMs: result.processingTimeMs || 0,
-      device: 'CPU'
+      device: 'CPU',
+      inferenceMode: 'model',
+      evaluationEligible: true
     };
   } catch (err) {
     console.warn('[detectObjects] YOLOv8 service execution fallback:', err.message);
@@ -114,7 +118,9 @@ export async function detectObjects({
       modelVersion: 'yolov8n-fallback-adapter',
       confidenceThreshold: activeThreshold,
       processingTimeMs: 15.0,
-      fallback: true
+      fallback: true,
+      inferenceMode: 'fallback',
+      evaluationEligible: false
     };
   }
 }

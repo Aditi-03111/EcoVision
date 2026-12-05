@@ -1,179 +1,140 @@
-import React from 'react';
-import { PawPrint, Upload, ArrowLeft, Video, Image, Film } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Camera, Clapperboard, PawPrint, Upload, X } from 'lucide-react';
+import { WORKSPACE_VIEWS } from './Header.jsx';
 
-export function Sidebar({ form, setForm, file, setFile, busy, onUpload, onBackToLanding }) {
-  const isVideoFile = file && /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(file.name);
+const SAMPLES = [
+  { name: 'Tiger clip', file: 'siberian_tiger_clip.mp4', location: 'North Ridge Trail 01' },
+  { name: 'Bear clip', file: 'black_bear_trail_camera.mp4', location: 'South Trail' }
+];
 
-  async function loadSampleMedia(fileName, defaultLocation) {
+export function Sidebar({ activeTab, onTabChange, onBackToLanding, candidateCount, triageOpenCount, phoneRoom }) {
+  const counts = { triage: triageOpenCount, profiles: candidateCount };
+  const views = phoneRoom ? WORKSPACE_VIEWS.filter(({ id }) => id === 'scanner' || id === 'events') : WORKSPACE_VIEWS;
+  return (
+    <aside className="dashboard-sidebar">
+      <button className="dashboard-brand" type="button" onClick={onBackToLanding} aria-label="EcoVision home">
+        <span className="dashboard-brand-mark"><PawPrint size={21} /></span>
+        <span><strong>EcoVision</strong><small>Wildlife monitoring</small></span>
+      </button>
+        <nav className="dashboard-nav" aria-label="Dashboard">
+          {views.map(({ id, label, icon: Icon }) => (
+            <button
+              type="button" key={id} onClick={() => onTabChange(id)}
+              aria-current={activeTab === id ? 'page' : undefined}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{label}</span>
+              {counts[id] > 0 && <small aria-label={`${counts[id]} pending`}>{counts[id]}</small>}
+            </button>
+          ))}
+        </nav>
+      {!phoneRoom && (
+        <button type="button" onClick={onBackToLanding} className="dashboard-home">
+          <ArrowLeft size={16} /> Back to home
+        </button>
+      )}
+    </aside>
+  );
+}
+
+export function ObservationDialog({ open, onClose, form, setForm, file, setFile, busy, onUpload }) {
+  const dialog = useRef(null);
+  const [sampleError, setSampleError] = useState('');
+  const [loadingSample, setLoadingSample] = useState(false);
+  const isVideoFile = file && (file.type.startsWith('video/') || /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(file.name));
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (open && !element.open) element.showModal();
+    if (!open && element.open) element.close();
+  }, [open]);
+
+  function updateField(event) {
+    const { name, value } = event.target;
+    setForm((previous) => ({ ...previous, [name]: value }));
+  }
+
+  function chooseFile(event) {
+    const selected = event.target.files[0];
+    if (selected) {
+      setFile(selected);
+      setSampleError('');
+    }
+    event.target.value = '';
+  }
+
+  async function loadSample({ file: filename, location }) {
+    setSampleError('');
+    setLoadingSample(true);
     try {
-      const res = await fetch(`/sample_videos/${fileName}`);
-      const blob = await res.blob();
-      const loadedFile = new File([blob], fileName, { type: blob.type || (fileName.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg') });
-      setFile(loadedFile);
-      if (defaultLocation) {
-        setForm((prev) => ({
-          ...prev,
-          location: defaultLocation,
-          lat: '',
-          lng: ''
-        }));
-      }
-    } catch (err) {
-      console.error('Failed to load sample file:', err);
+      const response = await fetch(`/sample_videos/${filename}`);
+      if (!response.ok) throw new Error('Sample media is unavailable.');
+      const blob = await response.blob();
+      setFile(new File([blob], filename, { type: blob.type || 'video/mp4' }));
+      setForm((previous) => ({ ...previous, location, lat: '', lng: '' }));
+    } catch {
+      setSampleError('Could not load this sample. Choose a file or try again.');
+    } finally {
+      setLoadingSample(false);
     }
   }
 
   return (
-    <aside className="sidebar">
-      {onBackToLanding && (
-        <button
-          onClick={onBackToLanding}
-          className="flex items-center gap-2 text-xs font-medium text-emerald-300 hover:text-white transition-colors bg-white/5 hover:bg-white/10 px-3 py-2 rounded-xl w-fit"
-        >
-          <ArrowLeft size={14} />
-          Back to EcoVision Landing Page
-        </button>
-      )}
-
-      <div className="brand">
-        <div className="brand-mark"><PawPrint size={24} /></div>
-        <div>
-          <h1>EcoVision</h1>
-          <p>Wildlife monitoring command center</p>
-        </div>
-      </div>
-
-      <form className="upload-panel" onSubmit={onUpload}>
-        <label>
-          Camera-trap media (Photo or Video clip)
-          <span className={`file-input ${file ? 'has-file' : ''}`}>
-            {isVideoFile ? <Film size={18} className="text-blue-400" /> : <Upload size={18} className="text-emerald-400" />}
-            <span className="file-name-text">
-              {file ? file.name : 'Upload photo or video'}
-            </span>
-            <input
-              type="file"
-              accept="image/*,video/*,.mp4,.mov,.avi,.webm"
-              onChange={(e) => setFile(e.target.files[0] || null)}
-            />
-          </span>
-          {file && (
-            <span className="file-info-badge">
-              {isVideoFile ? '🎬 Video Stream' : '📷 High-Res Image'} · {(file.size / (1024 * 1024)).toFixed(1)} MB
-            </span>
-          )}
-        </label>
-
-        <label>
-          Camera location / sector
-          <input
-            value={form.location}
-            onChange={(e) => setForm({ ...form, location: e.target.value })}
-            placeholder="e.g. East Gate Camera 02"
-          />
-        </label>
-
-        <label>
-          Observation timestamp
-          <input
-            type="datetime-local"
-            value={form.timestamp}
-            onChange={(e) => setForm({ ...form, timestamp: e.target.value })}
-          />
-        </label>
-
-        <div className="grid grid-cols-2 gap-2">
-          <label>
-            Latitude (optional)
-            <input
-              type="number"
-              step="any"
-              placeholder="29.5412"
-              value={form.lat ?? ''}
-              onChange={(e) => setForm({ ...form, lat: e.target.value })}
-            />
-          </label>
-          <label>
-            Longitude (optional)
-            <input
-              type="number"
-              step="any"
-              placeholder="78.7985"
-              value={form.lng ?? ''}
-              onChange={(e) => setForm({ ...form, lng: e.target.value })}
-            />
-          </label>
-        </div>
-
-        {/* Quick Sample Presets */}
-        <div className="pt-1 pb-1">
-          <span className="text-[11px] font-semibold text-neutral-400 block mb-2">
-            Try Demo Samples (from sample_videos/):
-          </span>
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => loadSampleMedia('tiger_trail_camera.jpg', 'East Gate Camera 02')}
-              className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-left text-neutral-300 hover:text-emerald-300 transition-colors flex items-center gap-1.5"
-            >
-              <span>🐯</span> Tiger Trail
-            </button>
-            <button
-              type="button"
-              onClick={() => loadSampleMedia('human_intruder_forest.jpg', 'Restricted Zone B Camera 07')}
-              className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-left text-neutral-300 hover:text-rose-300 transition-colors flex items-center gap-1.5"
-            >
-              <span>🚨</span> Intruder Poach
-            </button>
-            <button
-              type="button"
-              onClick={() => loadSampleMedia('poaching_vehicle_night.jpg', 'Perimeter Road Track 05')}
-              className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-left text-neutral-300 hover:text-amber-300 transition-colors flex items-center gap-1.5"
-            >
-              <span>🚙</span> Vehicle Track
-            </button>
-            <button
-              type="button"
-              onClick={() => loadSampleMedia('elephant_waterhole.jpg', 'North Waterhole 04')}
-              className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-left text-neutral-300 hover:text-blue-300 transition-colors flex items-center gap-1.5"
-            >
-              <span>🐘</span> Elephant Herd
-            </button>
-            <button
-              type="button"
-              onClick={() => loadSampleMedia('siberian_tiger_clip.mp4', 'North Ridge Trail 01')}
-              className="col-span-2 px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-left text-neutral-300 hover:text-emerald-300 transition-colors flex items-center gap-1.5"
-            >
-              <span>🎬</span> Tiger Video Stream (MP4)
-            </button>
+    <dialog ref={dialog} className="observation-dialog" aria-labelledby="observation-title" onClose={onClose}>
+      <form className="observation-form" onSubmit={onUpload}>
+        <div className="observation-heading">
+          <div>
+            <h2 id="observation-title">New observation</h2>
+            <p>Capture a photo or upload camera-trap media for analysis.</p>
           </div>
+          <button className="dashboard-icon" type="button" aria-label="Close observation" onClick={onClose}><X size={20} /></button>
         </div>
 
-        {file && !busy && (
-          <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] flex items-center justify-between">
-            <span className="truncate pr-2">Ready: <strong>{file.name}</strong></span>
-            <button
-              type="button"
-              onClick={() => setFile(null)}
-              className="text-neutral-400 hover:text-white text-[10px] uppercase font-bold tracking-wider"
-            >
-              Clear
-            </button>
+        <div className="observation-pickers">
+          <label className="observation-picker">
+            <Upload size={21} />
+            <strong>Choose file</strong>
+            <small>Photo or video</small>
+            <input type="file" accept="image/*,video/*,.mp4,.mov,.avi,.webm" onChange={chooseFile} />
+          </label>
+          <label className="observation-picker">
+            <Camera size={21} />
+            <strong>Take photo</strong>
+            <small>Phone camera</small>
+            <input type="file" accept="image/*" capture="environment" onChange={chooseFile} />
+          </label>
+        </div>
+
+        {file && (
+          <div className="observation-file">
+            {isVideoFile ? <Clapperboard size={17} /> : <Camera size={17} />}
+            <span><strong>{file.name}</strong><small>{(file.size / (1024 * 1024)).toFixed(1)} MB</small></span>
+            <button className="dashboard-icon" aria-label="Remove selected file" type="button" onClick={() => setFile(null)}><X size={16} /></button>
           </div>
         )}
+        <div className="observation-samples">
+          <span>Demo clips</span>
+          {SAMPLES.map((sample) => (
+            <button type="button" key={sample.file} onClick={() => loadSample(sample)} disabled={busy || loadingSample}>{sample.name}</button>
+          ))}
+        </div>
+        {sampleError && <p role="alert" className="observation-error">{sampleError}</p>}
 
-        <button className="primary" disabled={!file || busy}>
-          {isVideoFile ? <Video size={18} /> : <Upload size={18} />}
-          {busy ? (isVideoFile ? 'Analyzing video frames...' : 'Running YOLO & ReID...') : (isVideoFile ? 'Analyze Video Clip' : 'Analyze Image')}
-        </button>
+        <div className="observation-fields">
+          <label>Camera location<input autoComplete="off" name="location" value={form.location} onChange={updateField} placeholder="East Gate Camera 02" /></label>
+          <label>Observation time<input type="datetime-local" name="timestamp" value={form.timestamp} onChange={updateField} /></label>
+          <div className="observation-coordinates">
+            <label>Latitude <small>optional</small><input type="number" step="any" name="lat" value={form.lat} onChange={updateField} placeholder="29.5412" /></label>
+            <label>Longitude <small>optional</small><input type="number" step="any" name="lng" value={form.lng} onChange={updateField} placeholder="78.7985" /></label>
+          </div>
+        </div>
+        <div className="observation-footer">
+          <button type="button" className="dashboard-secondary" onClick={onClose}>{file ? 'Close' : 'Done'}</button>
+          <button type="submit" className="dashboard-primary" disabled={!file || busy || loadingSample}>
+            {busy ? 'Analyzing…' : isVideoFile ? 'Analyze video' : 'Analyze image'}
+          </button>
+        </div>
       </form>
-
-      <div className="pipeline">
-        <span>OpenCV CLAHE</span>
-        <span>YOLOv8 Multi-Object</span>
-        <span>Siamese ReID Virtual ID</span>
-        <span>Real-Time Alert Radar</span>
-      </div>
-    </aside>
+    </dialog>
   );
 }

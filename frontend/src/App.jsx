@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LandingPage } from './components/LandingPage.jsx';
-import { Sidebar } from './components/Sidebar.jsx';
+import { ObservationDialog, Sidebar } from './components/Sidebar.jsx';
 import { Header } from './components/Header.jsx';
 import { SummaryStats } from './components/SummaryStats.jsx';
 import { EventList } from './components/EventList.jsx';
@@ -9,14 +9,18 @@ import { RangerTriageQueue } from './components/RangerTriageQueue.jsx';
 import { HotspotMapPanel } from './components/HotspotMapPanel.jsx';
 import { EvaluationPanel } from './components/EvaluationPanel.jsx';
 import { NotificationToast } from './components/NotificationToast.jsx';
+import { LiveScanner } from './components/LiveScanner.jsx';
 import { nowLocal } from './utils/formatters.jsx';
 import './styles.css';
+import './dashboard.css';
 
 const API = import.meta.env.VITE_API_URL || '';
+const linkedRoom = new URLSearchParams(window.location.search).get('scanner');
+const phoneRoom = /^[a-f0-9]{24}$/.test(linkedRoom ?? '') ? linkedRoom : null;
 
 export function App() {
-  const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'app'
-  const [workspaceTab, setWorkspaceTab] = useState('events'); // 'events' | 'profiles'
+  const [currentView, setCurrentView] = useState(phoneRoom ? 'app' : 'landing');
+  const [workspaceTab, setWorkspaceTab] = useState(phoneRoom ? 'scanner' : 'events');
   const [events, setEvents] = useState([]);
   const [animals, setAnimals] = useState([]);
   const [alertsConfig, setAlertsConfig] = useState(null);
@@ -28,25 +32,33 @@ export function App() {
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [notification, setNotification] = useState(null);
   const [highlightedEventId, setHighlightedEventId] = useState(null);
+  const refreshVersion = useRef(0);
 
   async function refresh() {
+    const version = ++refreshVersion.current;
     try {
-      const [eventRes, summaryRes, animalsRes, alertsCfgRes, alertLogRes, evalRes] = await Promise.all([
+      const [eventList, eventSummary, animalList, alertsSettings, alerts, metrics] = await Promise.all([
         fetch(`${API}/api/events`),
         fetch(`${API}/api/summary`),
         fetch(`${API}/api/animals`),
         fetch(`${API}/api/config/alerts`),
         fetch(`${API}/api/alerts/log`),
         fetch(`${API}/api/evaluation`)
-      ]);
-      setEvents(await eventRes.json());
-      setSummary(await summaryRes.json());
-      if (animalsRes.ok) setAnimals(await animalsRes.json());
-      if (alertsCfgRes.ok) setAlertsConfig(await alertsCfgRes.json());
-      if (alertLogRes.ok) setAlertLog(await alertLogRes.json());
-      if (evalRes.ok) setEvaluation(await evalRes.json());
+      ].map(async (request) => {
+        const response = await request;
+        return response.ok ? response.json() : null;
+      }));
+      if (version !== refreshVersion.current) return;
+      if (eventList) setEvents(eventList);
+      if (eventSummary) setSummary(eventSummary);
+      if (animalList) setAnimals(animalList);
+      if (alertsSettings) setAlertsConfig(alertsSettings);
+      if (alerts) setAlertLog(alerts);
+      if (metrics) setEvaluation(metrics);
     } catch (err) {
       console.error('Failed to refresh events:', err);
     }
@@ -54,12 +66,31 @@ export function App() {
 
   useEffect(() => {
     refresh();
+    if (typeof EventSource === 'undefined') return undefined;
+    const updates = new EventSource(`${API}/api/events/stream`);
+    let pending;
+    const scheduleRefresh = () => {
+      clearTimeout(pending);
+      pending = setTimeout(refresh, 100);
+    };
+    updates.onopen = scheduleRefresh;
+    updates.addEventListener('event-change', scheduleRefresh);
+    return () => {
+      clearTimeout(pending);
+      updates.close();
+    };
   }, []);
 
   const visibleEvents = useMemo(() => {
-    if (filter === 'all') return events;
-    return events.filter((event) => event.reviewStatus === filter || event.threatLevel === filter);
-  }, [events, filter]);
+    const query = search.trim().toLowerCase();
+    return events.filter((event) => {
+      const matchesFilter = filter === 'all' || event.reviewStatus === filter || event.threatLevel === filter;
+      return matchesFilter && (!query || [
+        event._id, event.location, event.originalName, event.animalIdentity?.identity, event.animalIdentity?.species,
+        ...(event.detections ?? []).flatMap(({ species, label }) => [species, label])
+      ].some((value) => value?.toLowerCase().includes(query)));
+    });
+  }, [events, filter, search]);
 
   async function handleUpload(event) {
     if (event?.preventDefault) event.preventDefault();
@@ -89,28 +120,19 @@ export function App() {
       
       const createdEvent = await response.json();
       setFile(null);
-      setFilter('all'); // Clear any filter so the newly uploaded event is visible
+      setUploadOpen(false);
       
       // Immediately inject into local state so user sees output instantly
       setEvents((prev) => [createdEvent, ...prev.filter((e) => e._id !== createdEvent._id)]);
-      setHighlightedEventId(createdEvent._id);
+      if (!phoneRoom) jumpToEvent(createdEvent._id);
       
-      // Update summary counter immediately
-      setSummary((prev) => ({
-        ...prev,
-        total: (prev.total || 0) + 1,
-        pending: (prev.pending || 0) + 1,
-        highThreat: (prev.highThreat || 0) + (createdEvent.threatLevel === 'high' ? 1 : 0),
-        mediumThreat: (prev.mediumThreat || 0) + (createdEvent.threatLevel === 'medium' ? 1 : 0),
-        knownAnimals: (prev.knownAnimals || 0) + (createdEvent.identityStatus === 'known' ? 1 : 0)
-      }));
-
       // Trigger animal recognition alert toast notification
       const identity = createdEvent.animalIdentity;
       const primaryDet = createdEvent.detections?.[0];
       const speciesName = identity?.species || primaryDet?.species || (primaryDet?.label === 'human' ? 'Human Activity' : primaryDet?.label === 'vehicle' ? 'Vehicle Intrusion' : 'Wildlife Activity');
       const virtualId = identity?.identity || primaryDet?.reid?.identity || 'Unassigned / New Record';
-      const matchScore = identity?.similarity ? Math.round(identity.similarity * 100) : (primaryDet?.reid?.similarity ? Math.round(primaryDet.reid.similarity * 100) : 95);
+      const similarity = identity?.similarity ?? primaryDet?.reid?.similarity;
+      const matchScore = Number.isFinite(similarity) ? Math.round(similarity * 100) : null;
       const vidTimestamp = primaryDet?.videoTimestamp ?? createdEvent.detections?.find(d => d.videoTimestamp !== undefined)?.videoTimestamp;
 
       setNotification({
@@ -124,12 +146,6 @@ export function App() {
         mediaType: createdEvent.mediaType || 'image',
         videoTimestamp: vidTimestamp
       });
-
-      // Smooth scroll to the new card
-      setTimeout(() => {
-        const el = document.getElementById(`event-${createdEvent._id}`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 150);
 
       // Background sync with server
       await refresh();
@@ -218,6 +234,7 @@ export function App() {
   function jumpToEvent(id) {
     setWorkspaceTab('events');
     setFilter('all');
+    setSearch('');
     setHighlightedEventId(id);
     setTimeout(() => {
       const el = document.getElementById(`event-${id}`);
@@ -274,38 +291,42 @@ export function App() {
   }
 
   return (
-    <main className="app-shell">
+    <main className={phoneRoom ? 'app-shell scanner-phone' : 'app-shell'}>
       <NotificationToast
         notification={notification}
         onClose={() => setNotification(null)}
-        onJumpToEvent={(id) => {
-          setHighlightedEventId(id);
-          const el = document.getElementById(`event-${id}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }}
+        onJumpToEvent={jumpToEvent}
       />
 
       <Sidebar
+        activeTab={workspaceTab}
+        onTabChange={setWorkspaceTab}
+        candidateCount={candidateCount}
+        triageOpenCount={triageOpenCount}
+        phoneRoom={phoneRoom}
+        onBackToLanding={() => setCurrentView('landing')}
+      />
+
+      <ObservationDialog
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
         form={form}
         setForm={setForm}
         file={file}
         setFile={setFile}
         busy={busy}
         onUpload={handleUpload}
-        onBackToLanding={() => setCurrentView('landing')}
       />
 
       <section className="workspace">
         <Header
-          filter={filter}
-          onFilterChange={setFilter}
           activeTab={workspaceTab}
-          onTabChange={setWorkspaceTab}
-          candidateCount={candidateCount}
-          triageOpenCount={triageOpenCount}
+          onNewObservation={() => setUploadOpen(true)}
+          phoneRoom={phoneRoom}
         />
-        <SummaryStats summary={summary} />
-        {workspaceTab === 'triage' ? (
+        {workspaceTab === 'events' && <SummaryStats summary={summary} />}
+        <LiveScanner api={API} form={form} visible={workspaceTab === 'scanner'} phoneRoom={phoneRoom} />
+        {workspaceTab === 'scanner' ? null : workspaceTab === 'triage' ? (
           <RangerTriageQueue
             events={events}
             alertsConfig={alertsConfig}
@@ -338,6 +359,11 @@ export function App() {
         ) : (
           <EventList
             events={visibleEvents}
+            total={events.length}
+            filter={filter}
+            onFilterChange={setFilter}
+            search={search}
+            onSearchChange={setSearch}
             onStatusUpdate={updateStatus}
             onDelete={deleteEvent}
             highlightedId={highlightedEventId}

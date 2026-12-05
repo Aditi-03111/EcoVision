@@ -52,7 +52,7 @@ export function NotificationToast({ notification, onClose, onJumpToEvent }) {
               </h4>
               <p className="notif-virtual-id">
                 Virtual ID: <strong>{notification.virtualId}</strong>
-                {notification.matchScore && (
+                {Number.isFinite(notification.matchScore) && (
                   <span className="notif-score">({notification.matchScore}% Match)</span>
                 )}
               </p>

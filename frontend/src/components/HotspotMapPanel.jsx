@@ -69,16 +69,16 @@ function createCanvasHeatmapLayer(points) {
           radius
         );
         if (pt.threatLevel === 'high') {
-          grad.addColorStop(0, 'rgba(239, 68, 68, 0.72)');
-          grad.addColorStop(0.45, 'rgba(249, 115, 22, 0.42)');
-          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          grad.addColorStop(0, 'rgba(142, 63, 49, 0.72)');
+          grad.addColorStop(0.45, 'rgba(181, 102, 70, 0.42)');
+          grad.addColorStop(1, 'rgba(142, 63, 49, 0)');
         } else if (pt.threatLevel === 'medium') {
-          grad.addColorStop(0, 'rgba(245, 158, 11, 0.55)');
-          grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.22)');
-          grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          grad.addColorStop(0, 'rgba(164, 124, 49, 0.55)');
+          grad.addColorStop(0.5, 'rgba(164, 124, 49, 0.22)');
+          grad.addColorStop(1, 'rgba(164, 124, 49, 0)');
         } else {
-          grad.addColorStop(0, 'rgba(16, 185, 129, 0.4)');
-          grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+          grad.addColorStop(0, 'rgba(85, 95, 67, 0.4)');
+          grad.addColorStop(1, 'rgba(85, 95, 67, 0)');
         }
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -100,7 +100,7 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
   const heatLayerRef = useRef(null);
 
   const [timeFilter, setTimeFilter] = useState('all');
-  const [highThreatOnly, setHighThreatOnly] = useState(true);
+  const [highThreatOnly, setHighThreatOnly] = useState(false);
 
   const geoEvents = useMemo(() => {
     return (events || []).filter((ev) => {
@@ -120,7 +120,7 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
       zoomControl: true
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
       attribution: '&copy; OpenStreetMap &copy; CARTO',
       maxZoom: 19
     }).addTo(map);
@@ -157,7 +157,7 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
 
     const bounds = [];
     for (const ev of geoEvents) {
-      const color = ev.threatLevel === 'high' ? '#ef4444' : ev.threatLevel === 'medium' ? '#f59e0b' : '#10b981';
+      const color = ev.threatLevel === 'high' ? '#8e3f31' : ev.threatLevel === 'medium' ? '#a47c31' : '#555f43';
       const marker = L.circleMarker([ev.gps.lat, ev.gps.lng], {
         radius: ev.threatLevel === 'high' ? 8 : 6,
         color: '#ffffff',

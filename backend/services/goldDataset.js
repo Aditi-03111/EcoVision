@@ -97,7 +97,9 @@ export async function exportGoldDataset(events, {
   cropImages = true
 } = {}) {
   const eligible = (events || []).filter(
-    (e) => e.reviewStatus === 'confirmed' || e.reviewStatus === 'rejected'
+    (e) =>
+      (e.reviewStatus === 'confirmed' || e.reviewStatus === 'rejected') &&
+      e.inferenceMetadata?.evaluationEligible !== false
   );
 
   const imagesDir = path.join(outputDir, 'yolo', 'images', 'train');
