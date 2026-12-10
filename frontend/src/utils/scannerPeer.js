@@ -15,12 +15,13 @@ function gatherDescription(peer) {
   });
 }
 
-export function connectScannerPeer({ api, room, camera, onVideo, onDetections, onStatus }) {
+export function connectScannerPeer({ api, room, camera, onVideo, onDetections, onStatus, onReplaced }) {
   const url = `${api}/api/scanner/${room}/signals`;
   const role = camera ? 'camera' : 'viewer';
   const signals = new EventSource(`${url}?role=${role}`);
   let peer;
   let data;
+  let negotiationTimeout;
   let closed = false;
 
   async function send(type, sdp) {
@@ -34,6 +35,7 @@ export function connectScannerPeer({ api, room, camera, onVideo, onDetections, o
   }
 
   function closePeer() {
+    clearTimeout(negotiationTimeout);
     const previous = peer;
     peer = null;
     data = null;
@@ -51,9 +53,18 @@ export function connectScannerPeer({ api, room, camera, onVideo, onDetections, o
     const connection = new RTCPeerConnection();
     peer = connection;
     onStatus('Connecting…');
+    negotiationTimeout = setTimeout(() => {
+      if (connection !== peer || closed) return;
+      closePeer();
+      onStatus('Retrying connection…');
+      announce();
+    }, 12_000);
     connection.onconnectionstatechange = () => {
       if (connection !== peer || closed) return;
-      if (connection.connectionState === 'connected') onStatus('Connected');
+      if (connection.connectionState === 'connected') {
+        clearTimeout(negotiationTimeout);
+        onStatus('Connected');
+      }
       if (['failed', 'disconnected'].includes(connection.connectionState)) {
         closePeer();
         onStatus('Connection lost. Keep both devices on the same Wi-Fi.');
@@ -81,6 +92,11 @@ export function connectScannerPeer({ api, room, camera, onVideo, onDetections, o
     if (closed) return;
     try {
       const { type, sdp } = JSON.parse(event.data);
+      if (type === 'replaced') {
+        close();
+        onReplaced();
+        return;
+      }
       if (type === 'left') {
         closePeer();
         waiting();
@@ -120,15 +136,18 @@ export function connectScannerPeer({ api, room, camera, onVideo, onDetections, o
   const retry = setInterval(() => {
     if (!peer) announce();
   }, 5_000);
+
+  function close() {
+    closed = true;
+    clearInterval(retry);
+    signals.close();
+    closePeer();
+  }
+
   return {
     update(detections) {
       if (data?.readyState === 'open') data.send(JSON.stringify(detections));
     },
-    close() {
-      closed = true;
-      clearInterval(retry);
-      signals.close();
-      closePeer();
-    }
+    close
   };
 }

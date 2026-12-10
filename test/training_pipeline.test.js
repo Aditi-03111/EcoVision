@@ -132,6 +132,14 @@ print("PYTHON_STEP1_OK")
       assert.equal(prepJson.ok, true);
       assert.equal(fs.existsSync(path.join(tmpDir, 'data.yaml')), true);
       assert.equal(fs.existsSync(path.join(tmpDir, 'split_summary.json')), true);
+      const labels = ['train', 'val', 'test'].flatMap((split) =>
+        fs.readdirSync(path.join(tmpDir, 'labels', split)).map((name) => path.join(tmpDir, 'labels', split, name)));
+      const rhinoLabel = labels.find((filename) => path.basename(filename).endsWith('__greater_one_horned_rhino.txt'));
+      assert.ok(rhinoLabel);
+      const [classId, xCenter, yCenter] = fs.readFileSync(rhinoLabel, 'utf8').trim().split(/\s+/).map(Number);
+      assert.equal(classId, 2);
+      assert.ok(Math.abs(xCenter - 0.3425) < 0.00001 && Math.abs(yCenter - 0.776) < 0.00001);
+      assert.ok(labels.every((filename) => !filename.includes('lion_and_cub')));
 
       const yamlText = fs.readFileSync(path.join(tmpDir, 'data.yaml'), 'utf8');
       for (const clsName of ['tiger', 'elephant', 'rhino', 'leopard', 'deer', 'human', 'vehicle']) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Copy, Radio, VideoOff } from 'lucide-react';
+import { appendDeviceCoordinates, coordinatesFromPosition, getDeviceGeolocation, positionOptions } from '../utils/geolocation.js';
 import { connectScannerPeer } from '../utils/scannerPeer.js';
 
 function newRoom() {
@@ -22,6 +23,7 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
   const [detections, setDetections] = useState([]);
   const [connection, setConnection] = useState('');
   const [scanStatus, setScanStatus] = useState('');
+  const [gpsStatus, setGpsStatus] = useState('');
   const [starting, setStarting] = useState(false);
   const [watching, setWatching] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
@@ -29,6 +31,7 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
   const peer = useRef(null);
   const mounted = useRef(false);
   const formRef = useRef(form);
+  const coordinatesRef = useRef();
   const canCapture = window.isSecureContext && Boolean(navigator.mediaDevices?.getUserMedia);
   const phoneLinkIsHttps = window.location.protocol === 'https:';
   const cameraLink = new URL(window.location.href);
@@ -56,7 +59,17 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
       camera,
       onStatus: setConnection,
       onVideo: camera ? () => {} : setRemoteVideo,
-      onDetections: camera ? () => {} : setDetections
+      onDetections: camera ? () => {} : setDetections,
+      onReplaced: () => {
+        if (camera) {
+          setCamera(null);
+          setDetections([]);
+          setScanStatus('');
+        } else {
+          setWatching(false);
+        }
+        setConnection('Live session moved to another tab.');
+      }
     });
     peer.current = session;
     return () => {
@@ -72,6 +85,45 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
 
   useEffect(() => {
     if (!camera) return undefined;
+    const geolocation = getDeviceGeolocation();
+    let active = true;
+
+    function unavailable(message) {
+      if (!active) return;
+      coordinatesRef.current = null;
+      setGpsStatus(message);
+    }
+
+    if (!geolocation) {
+      unavailable('Phone GPS unavailable. Enter coordinates to add a map pin.');
+      return undefined;
+    }
+
+    coordinatesRef.current = undefined;
+    setGpsStatus('Getting phone GPS…');
+    const timeout = setTimeout(() => unavailable('No GPS fix yet. Scans can be saved without a map pin.'), 12_000);
+    const watchId = geolocation.watchPosition((position) => {
+      if (!active) return;
+      clearTimeout(timeout);
+      const coordinates = coordinatesFromPosition(position);
+      coordinatesRef.current = coordinates;
+      setGpsStatus(`Phone GPS active · about ±${Math.round(coordinates.accuracy)} m`);
+    }, (error) => {
+      clearTimeout(timeout);
+      unavailable(error.code === 1
+        ? 'Location permission denied. Enter coordinates to add a map pin.'
+        : 'Phone GPS unavailable. Enter coordinates to add a map pin.');
+    }, positionOptions);
+
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      geolocation.clearWatch(watchId);
+    };
+  }, [camera]);
+
+  useEffect(() => {
+    if (!camera) return undefined;
     const controller = new AbortController();
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
@@ -82,6 +134,11 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
       try {
         const element = video.current;
         if (!element?.videoWidth) return;
+        const coordinates = coordinatesRef.current;
+        const location = formRef.current;
+        const manualGps = location.gpsSource !== 'device_gps' && location.lat !== '' && location.lng !== '';
+        if (coordinates === undefined && !manualGps) return;
+        const capturedAt = new Date().toISOString();
         const scale = Math.min(1, 640 / Math.max(element.videoWidth, element.videoHeight));
         canvas.width = Math.round(element.videoWidth * scale);
         canvas.height = Math.round(element.videoHeight * scale);
@@ -89,13 +146,20 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
         const image = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
         if (!image || controller.signal.aborted) return;
 
-        const location = formRef.current;
         const body = new FormData();
         body.append('image', image, 'live-frame.jpg');
-        body.append('timestamp', new Date().toISOString());
-        body.append('location', location.location);
-        if (location.lat !== '') body.append('lat', location.lat);
-        if (location.lng !== '') body.append('lng', location.lng);
+        body.append('timestamp', capturedAt);
+        if (coordinates) {
+          body.append('location', 'Phone GPS');
+          appendDeviceCoordinates(body, coordinates);
+        } else if (manualGps) {
+          body.append('location', location.location);
+          body.append('lat', location.lat);
+          body.append('lng', location.lng);
+        } else {
+          body.append('location', 'Live phone scan');
+          body.append('gpsSource', 'unavailable');
+        }
         const response = await fetch(`${api}/api/scanner/${room}/frame`, {
           method: 'POST', body, signal: controller.signal
         });
@@ -224,7 +288,7 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
               {copyStatus && <p role="status">{copyStatus}</p>}
             </>
           )}
-          {phoneRoom && <p>Location <strong>{form.location || 'Unspecified camera trap'}</strong></p>}
+          {phoneRoom && <p role="status">{camera ? gpsStatus : 'Allow location access to map where you scan.'}</p>}
           {scanStatus && <p role="status">{scanStatus}</p>}
           {detections.length > 0 && (
             <div className="scanner-detections" aria-label="Live detections">

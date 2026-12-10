@@ -14,6 +14,11 @@ import tempfile
 import cv2
 import numpy as np
 
+if __package__:
+    from .wildlife import refine_wildlife
+else:
+    from wildlife import refine_wildlife
+
 os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "ecovision_ultralytics"))
 
 # Map COCO and fine-tuned wildlife classes to EcoVision high-level domain labels
@@ -207,7 +212,24 @@ def map_raw_label_to_taxonomy(raw_label):
         return 'animal', label.capitalize()
     return 'other', label.capitalize()
 
-def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25, threshold_overrides=None):
+def extract_video_keyframe(video_path, output_path, seconds):
+    """Save the frame at an annotated sample timestamp."""
+    cap = cv2.VideoCapture(video_path)
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        if not cap.isOpened() or fps <= 0:
+            raise ValueError(f"Could not open video file at {video_path}")
+        index = round(seconds * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+        ok, frame = cap.read()
+        if not ok or not cv2.imwrite(output_path, frame):
+            raise ValueError(f"Could not save video keyframe at {seconds}s")
+        return {"duration": round(frames / fps, 2), "timestamp": round(index / fps, 3)}
+    finally:
+        cap.release()
+
+def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25, threshold_overrides=None, species_image_path=None):
     """
     Runs YOLOv8 object detection on the image.
     Extracts humans, vehicles, and wildlife/animals with normalized coordinates.
@@ -290,10 +312,12 @@ def run_yolo_detection(image_path, model_path="yolov8n.pt", conf_threshold=0.25,
                     "model": f"{model_stem}-{ultralytics.__version__}"
                 })
 
+    species_frame = cv2.imread(species_image_path) if species_image_path and species_image_path != image_path else img
+    refined = refine_wildlife(species_frame if species_frame is not None else img, detections)
     elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
     return {
-        "modelVersion": f"{model_stem}-{ultralytics.__version__}",
+        "modelVersion": f"{model_stem}-{ultralytics.__version__}" + (" + EfficientNet-B2" if refined else ""),
         "modelPath": resolved_model,
         "confidenceThreshold": conf_threshold,
         "processingTimeMs": elapsed_ms,
@@ -385,6 +409,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
                                     "width": norm_w,
                                     "height": norm_h
                                 },
+                                "pixelBbox": [round(v, 1) for v in xyxy],
                                 "videoTimestamp": frame_time_s,
                                 "model": f"{model_stem}-{ultralytics.__version__}"
                             }
@@ -415,6 +440,8 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
         cv2.imwrite(keyframe_output, best_frame)
         saved_keyframe = keyframe_output
 
+    refined = best_frame is not None and refine_wildlife(best_frame, best_detections)
+    all_sighted_species.update(detection["species"] for detection in best_detections)
     elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
     return {
@@ -424,7 +451,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
         "totalFrames": total_frames,
         "imageDims": {"width": w, "height": h},
         "keyframePath": saved_keyframe,
-        "modelVersion": f"{model_stem}-{ultralytics.__version__}",
+        "modelVersion": f"{model_stem}-{ultralytics.__version__}" + (" + EfficientNet-B2" if refined else ""),
         "modelPath": resolved_model,
         "confidenceThreshold": conf_threshold,
         "processingTimeMs": elapsed_ms,
@@ -436,7 +463,7 @@ def run_video_pipeline(video_path, model_path="yolov8n.pt", keyframe_output=None
 
 def main():
     parser = argparse.ArgumentParser(description="EcoVision ML Preprocessing & Detection Pipeline")
-    parser.add_argument("--action", choices=["preprocess", "detect", "pipeline", "video", "embed"], required=True)
+    parser.add_argument("--action", choices=["preprocess", "detect", "pipeline", "video", "embed", "keyframe"], required=True)
     parser.add_argument("--image", required=True, help="Input image or video file path")
     parser.add_argument("--enhanced-output", default=None, help="Output path for CLAHE enhanced image or video keyframe")
     parser.add_argument("--model", default="auto", help="Path or name of YOLO model (default: auto-resolve)")
@@ -446,6 +473,8 @@ def main():
     parser.add_argument("--clip-limit", type=float, default=2.0, help="CLAHE clip limit")
     parser.add_argument("--tile-grid", type=int, default=8, help="CLAHE tile grid size")
     parser.add_argument("--overrides", type=str, default=None, help="JSON string of threshold overrides")
+    parser.add_argument("--at-second", type=float, default=0, help="Time of the requested keyframe")
+    parser.add_argument("--species-image", default=None, help="Original photo for species classification")
 
     args = parser.parse_args()
 
@@ -457,7 +486,10 @@ def main():
             pass
 
     try:
-        if args.action == "preprocess":
+        if args.action == "keyframe":
+            print(json.dumps(extract_video_keyframe(args.image, args.enhanced_output, args.at_second)))
+
+        elif args.action == "preprocess":
             res = run_clahe_preprocessing(
                 args.image,
                 output_path=args.enhanced_output,
@@ -471,7 +503,8 @@ def main():
                 args.image,
                 model_path=args.model,
                 conf_threshold=args.threshold,
-                threshold_overrides=threshold_overrides
+                threshold_overrides=threshold_overrides,
+                species_image_path=args.species_image
             )
             print(json.dumps(res))
 
@@ -508,7 +541,8 @@ def main():
                 inference_input,
                 model_path=args.model,
                 conf_threshold=args.threshold,
-                threshold_overrides=threshold_overrides
+                threshold_overrides=threshold_overrides,
+                species_image_path=args.image
             )
             total_time = round(prep["processingTimeMs"] + det["processingTimeMs"], 2)
             output = {

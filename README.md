@@ -116,9 +116,9 @@ Or run them separately:
 
 1. Connect the phone and laptop to the same Wi-Fi. Open the laptop's **HTTPS network address**, select **Open Dashboard → Live Scanner**, then click **Start Live View**.
 2. Open the full **Phone link** in your phone's browser. Check that the pairing codes match, select **Start camera**, and allow camera access. No phone app is required.
-3. The laptop displays the camera feed with species labels and confidence scores. Saved observations update the Events Feed, Triage Queue, and Hot-Spot Map automatically. Use **Capture or upload** on the phone to set the camera location or GPS.
+3. Allow location access on the phone. When **Phone GPS active** appears, saved detections use the phone's coordinates at scan time and update the Hot-Spot Map and other dashboard views automatically.
 
-The scanner samples frames at intervals and saves an event when it detects animals, people, or vehicles. A 30-second cooldown suppresses repeated sets of labels from the same session and location. If the laptop says **Waiting for phone**, leave that tab open and open the link from that tab on the phone.
+The scanner samples frames at intervals. A 30-second cooldown suppresses repeated labels from the same session and nearby location. When phone location is unavailable, you can enter coordinates through **Capture or upload**. Without a GPS fix or entered coordinates, live detections can be saved without a map pin. For individual uploads, select **Use current location** before analyzing the media. If the laptop says **Waiting for phone**, leave that tab open and open the link from that tab on the phone.
 
 The phone camera needs a trusted HTTPS address. For a local demo, use [mkcert](https://github.com/FiloSottile/mkcert#mobile-devices) to create a certificate for the laptop's Wi-Fi IP. Trust the public CA certificate on your test phone and keep the private keys on the laptop. Start EcoVision with the host certificate and key:
 
@@ -128,7 +128,18 @@ ECOVISION_TLS_CERT=/path/to/cert.pem ECOVISION_TLS_KEY=/path/to/key.pem npm run 
 
 Use Vite's displayed **Network** address, usually `https://<laptop-wi-fi-ip>:5173`. For one-off capture over plain LAN HTTP, open **New observation → Take photo → Analyze image** in the phone's browser.
 
-The repository includes baseline YOLOv8n weights. For live tiger and other wildlife-specific labels, add your trained `yolov8_wildlife.pt` to `backend/ml/weights/`, or point `ECOVISION_YOLO_WEIGHTS` to your checkpoint. The live scanner requires real detector output. The upload workflow may show demo or fallback results, which are labeled on the event card.
+The repository includes baseline YOLOv8n weights. Its animal categories are broad. To refine a detected animal crop into a species such as tiger, leopard, or lion, install the official TorchVision EfficientNet-B2 checkpoint once:
+
+```bash
+curl -fL https://download.pytorch.org/models/efficientnet_b2_rwightman-c35c1473.pth \
+  -o backend/ml/weights/efficientnet_b2_rwightman-c35c1473.pth
+```
+
+The classifier runs locally with the existing `torch` and `torchvision` dependencies. It refines coarse animal labels only when a supported species has a clear lead. You can also add a trained `yolov8_wildlife.pt` checkpoint or set `ECOVISION_YOLO_WEIGHTS` to choose a detector.
+
+Bundled media in `sample_images/` and `sample_videos/` displays **Verified sample** reference annotations matched by exact file content. Sample annotations have no model confidence score and are excluded from live alerts and Gold Dataset exports. Re-photographing a sample with the phone runs live inference on the new camera frame.
+
+**New observation → Demo samples** includes separate **Rhino** and **Lions** photos. The greater one-horned rhinoceros photo is by BhuyanBhaskar and is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). [Photo source](https://commons.wikimedia.org/wiki/File:The_one-horned_rhinoceros_of_Kaziranga_National_Park.jpg)
 
 ### 4. Run Automated Tests
 
@@ -142,6 +153,7 @@ npm test
 | :--- | :--- | :--- |
 | `MONGODB_URI`, `MONGODB_DB` | Use MongoDB instead of JSON store in `data/` | JSON files in `data/` |
 | `ECOVISION_YOLO_WEIGHTS` | Override YOLOv8 weights path | Auto (`yolov8_wildlife.pt` → `yolov8n.pt`) |
+| `ECOVISION_SPECIES_WEIGHTS` | Optional EfficientNet-B2 checkpoint used to refine coarse animal labels | `backend/ml/weights/efficientnet_b2_rwightman-c35c1473.pth` if installed |
 | `ECOVISION_REID_WEIGHTS` | Override ResNet-50 ReID checkpoint path | `backend/ml/weights/reid_resnet50.pt` |
 | `ECOVISION_REID_THRESHOLD` | Cosine similarity match threshold | `0.78` (trained) / `0.88` (heuristic) |
 | `ECOVISION_TLS_CERT`, `ECOVISION_TLS_KEY` | Vite certificate and private key paths for trusted local HTTPS | Unset (HTTP) |
@@ -155,6 +167,8 @@ npm test
 
 ### Wildlife Detector Fine-Tuning (`ml/training/`)
 Classes: `tiger`, `elephant`, `rhino`, `leopard`, `deer`, `human`, `vehicle`.
+
+The demo dataset uses verified reference boxes. It uses one still per scene and includes classes from the seven-class training taxonomy. Use a fresh output directory when regenerating it to keep previous labels separate.
 
 ```bash
 # 1. Prepare site-stratified 80/10/10 YOLO dataset (or use --input-dir <labeled_dir>)
@@ -187,14 +201,14 @@ Colab notebook [EcoVision_ReID_Training.ipynb](ml/reid/EcoVision_ReID_Training.i
 
 ## Dashboard Views
 
-Select **Open Dashboard** to access the six views. **New observation** opens the photo/video upload form, demo clips, and camera metadata fields.
+Select **Open Dashboard** to access the six views. **New observation** offers **Upload photo**, **Take photo**, and **Insert video**, along with demo samples and camera metadata fields.
 
 | View | Description |
 | :--- | :--- |
 | **Events Feed** | Search by species, camera, or ID. Filter by threat or review status and expand **Output details** for detector, inference time, preprocessing, GPS, and re-identification data. |
 | **Live Scanner** | Pair a phone, monitor connection status, and watch the video with detection boxes on the laptop. |
-| **Triage Queue** | Review incidents sorted by threat and recency. Acknowledge, dispatch, or resolve incidents and inspect alert logs. |
-| **Hot-Spot Map** | View sightings and incident overlays with high-threat and time-of-day filters. |
+| **Triage Queue** | Review incidents sorted by threat and recency. Acknowledge, dispatch, or resolve incidents and inspect alert logs. Person detections show a **Possible intruder** alert on open dashboards and trigger configured Telegram or email delivery. The **People** sample previews the dashboard alert. |
+| **Hot-Spot Map** | View sightings by camera location. Select a marker or camera to see its observations. Use the threat and time-of-day filters to narrow the view. A coordinate grid is available when street-map tiles cannot load. |
 | **Animal Profiles** | Review candidates, confirm identities, and merge or split profiles. |
 | **Evaluation** | Review per-class AP, confusion matrices, ReID metrics, and camera false positives. Export reviewed observations as the Gold Dataset. |
 
@@ -216,7 +230,7 @@ Base URL: `http://localhost:4000`
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/events` | List events sorted newest-first. Optional query filters: `?status=pending\|reviewed\|confirmed\|rejected`, `?threat=low\|medium\|high`. |
-| `GET` | `/api/events/stream` | SSE stream. New saved observations emit an `event-change` message containing the event ID. |
+| `GET` | `/api/events/stream` | SSE stream. New saved observations emit an `event-change` message containing the event ID and, for person detections, the dashboard alert details. |
 | `GET` | `/api/events/:id` | Retrieve a single event by ID. |
 | `POST` | `/api/upload` | `multipart/form-data` (`image` file up to 100 MB, optional `location`, `timestamp`, `cameraType`, `threshold`, `lat`, `lng`). Runs CLAHE → YOLOv8 → ReID → threat classification → auto High Threat alerts. |
 | `PATCH` | `/api/events/:id/review` | Update review status (`{ reviewStatus: "pending" \| "reviewed" \| "confirmed" \| "rejected" }`). |

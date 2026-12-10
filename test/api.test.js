@@ -39,7 +39,7 @@ describe('EcoVision API Integration Endpoints', () => {
     assert.equal(data.length > 0, true);
     assert.ok(data[0].schemaVersion);
     assert.ok(data[0].inferenceMetadata);
-    assert.ok(['model', 'demo_augmented', 'fallback'].includes(data[0].inferenceMetadata.inferenceMode || 'model'));
+    assert.ok(['model', 'demo_augmented', 'fallback', 'sample_annotation'].includes(data[0].inferenceMetadata.inferenceMode || 'model'));
   });
 
   test('GET /api/summary returns event statistics breakdown', async () => {

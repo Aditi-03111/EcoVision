@@ -13,7 +13,7 @@ import { getAllThresholds, updateThresholds, resetThresholds } from './config/th
 import { getModelConfig, updateModelConfig, resetModelConfig } from './config/models.js';
 import { resolveLocationGps, sortEventsForTriage, getTimeOfDayBucket } from './config/locations.js';
 import { getPublicAlertsConfig, updateAlertsConfig, resetAlertsConfig } from './config/alerts.js';
-import { dispatchHighThreatAlerts, getRecentAlertLog } from './services/alerting.js';
+import { dispatchThreatAlerts, getRecentAlertLog } from './services/alerting.js';
 import { exportGoldDataset } from './services/goldDataset.js';
 import { buildEvaluationSummary } from './services/evaluation.js';
 import {
@@ -59,7 +59,7 @@ const upload = multer({
 });
 const scannerUpload = multer({
   dest: uploadsDir,
-  limits: { fileSize: 1024 * 1024, fields: 5, fieldSize: 512 },
+  limits: { fileSize: 1024 * 1024, fields: 6, fieldSize: 512 },
   fileFilter: (_req, file, cb) => cb(null, file.mimetype === 'image/jpeg')
 });
 
@@ -72,6 +72,7 @@ app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(uploadsDir));
 app.use('/sample_videos', express.static(sampleVideosDir));
+app.use('/sample_images', express.static(path.join(rootDir, 'sample_images')));
 installLiveScannerRoutes(app);
 
 app.get('/api/health', (_req, res) => {
@@ -192,7 +193,10 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
 
     let gps;
     try {
-      gps = resolveLocationGps(location, req.body.lat, req.body.lng);
+      gps = resolveLocationGps(location, req.body.lat, req.body.lng, {
+        source: req.body.gpsSource,
+        accuracy: req.body.gpsAccuracy
+      });
     } catch (gpsErr) {
       res.status(400).json({ error: gpsErr.message });
       return;
@@ -222,7 +226,8 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
       ...input,
       preprocessing,
       cameraType,
-      thresholdOverride
+      thresholdOverride,
+      useSampleAnnotations: !room
     });
 
     let scannerKey;
@@ -235,17 +240,18 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
         ['animal', 'human', 'vehicle'].includes(label));
       detectionResult.detections = detections;
       scannerKey = scannerEventKey(room, location, detections);
-      if (!detections.length || !shouldSaveScannerEvent(scannerKey)) {
+      if (!detections.length || !shouldSaveScannerEvent(scannerKey, gps)) {
         return res.json({ detections, eventId: null });
       }
     }
 
     // 3. Animal Re-Identification and Taxonomy matching
-    const reid = await identifyAnimals({
+    const modelGenerated = detectionResult.inferenceMode === 'model';
+    const reid = modelGenerated ? await identifyAnimals({
       detections: detectionResult.detections,
       image: { ...input, preprocessing },
       store
-    });
+    }) : { detections: detectionResult.detections, primaryIdentity: null };
     if (room && res.destroyed) return;
 
     const threatLevel = classifyThreat(reid.detections);
@@ -277,23 +283,27 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
         modelVersion: detectionResult.modelVersion,
         confidenceThreshold: detectionResult.confidenceThreshold,
         processingTimeMs: detectionResult.processingTimeMs,
-        device: detectionResult.device || 'CPU',
+        device: detectionResult.device,
         inferenceMode: detectionResult.inferenceMode || 'model',
         evaluationEligible: detectionResult.evaluationEligible !== false
       },
       rawInference: detectionResult.rawInference,
-      notes: []
+      notes: detectionResult.notes ?? []
     });
 
     keepFrame = true;
-    if (scannerKey) markScannerEventSaved(scannerKey);
-    try {
-      if (threatLevel === 'high') {
-        await dispatchHighThreatAlerts(event, { store });
-        event = (await store.getEventById(event._id)) || event;
+    if (scannerKey) markScannerEventSaved(scannerKey, gps);
+    publishEventChange(event, { notifyIntruder: modelGenerated || detectionResult.inferenceMode === 'sample_annotation' });
+    if (modelGenerated) {
+      try {
+        const result = await dispatchThreatAlerts(event, { store });
+        if (result.triggered) {
+          event = (await store.getEventById(event._id)) || event;
+          publishEventChange(event);
+        }
+      } catch (error) {
+        console.error('[EcoVision] Alert dispatch audit failed:', error);
       }
-    } finally {
-      publishEventChange(event);
     }
 
     res.status(201).json(room ? { detections: event.detections, eventId: event._id } : event);
@@ -413,7 +423,7 @@ app.post('/api/alerts/test', async (req, res, next) => {
       return;
     }
 
-    const result = await dispatchHighThreatAlerts(targetEvent, { force: true, store });
+    const result = await dispatchThreatAlerts(targetEvent, { force: true, store });
     res.json(result);
   } catch (err) {
     next(err);
@@ -458,9 +468,9 @@ app.get('/api/export/gold-dataset', async (_req, res, next) => {
       const content = await fs.readFile(manifestPath, 'utf8');
       res.json(JSON.parse(content));
     } catch {
-      const events = await store.listEvents();
-      const confirmedEvents = events.filter((e) => e.reviewStatus === 'confirmed').length;
-      const rejectedEvents = events.filter((e) => e.reviewStatus === 'rejected').length;
+      const eligible = (await store.listEvents()).filter((event) => event.inferenceMetadata?.evaluationEligible !== false);
+      const confirmedEvents = eligible.filter((e) => e.reviewStatus === 'confirmed').length;
+      const rejectedEvents = eligible.filter((e) => e.reviewStatus === 'rejected').length;
       res.json({
         exported: false,
         eligibleCounts: {

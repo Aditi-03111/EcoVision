@@ -13,28 +13,34 @@ export function clearAlertLog() {
 }
 
 export function formatAlertPayload(event) {
-  const species = event.animalIdentity?.species ||
-    event.detections?.find((d) => d.label === 'animal')?.species ||
-    'Wildlife';
-  const identity = event.animalIdentity?.identity || 'Unidentified';
+  const person = event.detections?.find((detection) => detection.label === 'human');
+  const wildlife = event.animalIdentity?.species || event.detections?.find((detection) => detection.label === 'animal')?.species;
+  const identity = event.animalIdentity?.identity;
+  const location = (event.location || 'Unknown location').replace(/[\r\n]+/g, ' ');
+  const threat = (event.threatLevel || 'high').toUpperCase();
+  const title = person ? 'Possible intruder' : `${threat} threat`;
   const detSummary = (event.detections || [])
-    .map((d) => `${d.species || d.label} (${Math.round((d.confidence || 0) * 100)}%)`)
+    .map((detection) => {
+      const name = detection.label === 'human' ? 'Person' : detection.species || detection.label;
+      return Number.isFinite(detection.confidence) ? `${name} (${Math.round(detection.confidence * 100)}%)` : name;
+    })
     .join(', ') || 'No bounding boxes';
   const gpsStr = event.gps ? `${event.gps.lat}, ${event.gps.lng}` : 'Unknown GPS';
 
   const text = [
-    `[ECOVISION ${(event.threatLevel || 'high').toUpperCase()} THREAT ALERT]`,
-    `Location: ${event.location} (GPS: ${gpsStr})`,
+    `[ECOVISION — ${title.toUpperCase()}]`,
+    ...(person ? [`A person was detected. Review the event to confirm. Priority: ${threat}.`] : []),
+    `Location: ${location} (GPS: ${gpsStr})`,
     `Time: ${event.timestamp}`,
-    `Primary Subject: ${species} [${identity}]`,
+    ...(wildlife ? [`Wildlife: ${wildlife}${identity ? ` [${identity}]` : ''}`] : []),
     `Detections: ${detSummary}`,
     `Event ID: ${event._id || 'pending'}`
   ].join('\n');
 
   return {
-    subject: `EcoVision HIGH THREAT: ${species} @ ${event.location}`,
+    subject: `EcoVision: ${title} @ ${location}`,
     text,
-    html: `<pre>${text}</pre>`
+    html: `<pre>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>`
   };
 }
 
@@ -232,11 +238,12 @@ export async function sendEmailAlert(event, config = loadAlertsConfig(), { trans
   };
 }
 
-export async function dispatchHighThreatAlerts(event, options = {}) {
+export async function dispatchThreatAlerts(event, options = {}) {
   const config = options.config || loadAlertsConfig();
   const triggerLevels = config.triggerOnThreatLevels || ['high'];
 
-  if (!options.force && !triggerLevels.includes(event?.threatLevel)) {
+  const personDetected = event?.detections?.some(({ label }) => label === 'human');
+  if (!options.force && !personDetected && !triggerLevels.includes(event?.threatLevel)) {
     return { triggered: false, reason: `threatLevel "${event?.threatLevel}" not in trigger list`, dispatches: [] };
   }
 

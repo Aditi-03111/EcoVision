@@ -3,9 +3,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MongoClient, ObjectId } from 'mongodb';
-import { validateEvent, formatEventDocument, EVENT_SCHEMA_VERSION, VALID_REVIEW_STATUSES, VALID_TRIAGE_STATUSES } from '../schemas/event.js';
+import { validateEvent, formatEventDocument, VALID_REVIEW_STATUSES, VALID_TRIAGE_STATUSES } from '../schemas/event.js';
 import { validateAnimal, formatAnimalDocument, ANIMAL_SCHEMA_VERSION, VALID_PROFILE_STATUSES } from '../schemas/animal.js';
 import { averageAndNormalizeEmbeddings, speciesPrefix } from '../services/reid.js';
+import { formatSampleDetections, getSampleAnnotation } from '../services/sampleAnnotations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -406,6 +407,7 @@ export async function createJsonStore(targetDataDir = defaultDataDir) {
   const animalsFile = path.join(targetDataDir, 'animals.json');
 
   await ensureJson(eventsFile, getSeededEvents);
+  await refreshLegacyDemoEvents(eventsFile);
   await ensureJson(animalsFile, getSeededAnimals);
 
   return {
@@ -778,6 +780,42 @@ export async function createJsonStore(targetDataDir = defaultDataDir) {
   };
 }
 
+async function refreshLegacyDemoEvents(eventsFile) {
+  const legacyPaths = {
+    'seed-event-001': '/uploads/ecovision-tiger-poach-sample.jpg',
+    'seed-event-002': '/uploads/elephant-waterhole-sample.jpg'
+  };
+  const savedEvents = await readJson(eventsFile);
+  const isLegacyDemo = (event) => Object.hasOwn(legacyPaths, event._id) && legacyPaths[event._id] === event.imagePath;
+  if (!savedEvents.some(isLegacyDemo)) return;
+
+  const examples = new Map(getSeededEvents().map((event) => [event._id, event]));
+  const corrected = savedEvents.map((event) => {
+    if (!isLegacyDemo(event)) return event;
+    const example = examples.get(event._id);
+    return {
+      ...event,
+      imagePath: example.imagePath,
+      originalName: example.originalName,
+      preprocessing: example.preprocessing,
+      detections: example.detections,
+      animalIdentity: null,
+      identityStatus: example.identityStatus,
+      threatLevel: example.threatLevel,
+      inferenceMetadata: example.inferenceMetadata,
+      rawInference: null,
+      notes: (event.notes ?? []).filter((note) => note !== 'Confirmed as resident herd patriarch ELP-003.')
+    };
+  });
+  const temporaryFile = `${eventsFile}.${crypto.randomUUID()}.tmp`;
+  try {
+    await writeJson(temporaryFile, corrected);
+    await fs.rename(temporaryFile, eventsFile);
+  } finally {
+    await fs.rm(temporaryFile, { force: true });
+  }
+}
+
 async function ensureJson(file, fallbackFn) {
   try {
     await fs.access(file);
@@ -849,129 +887,37 @@ export function getSeededAnimals() {
 }
 
 export function getSeededEvents() {
-  return [
+  const examples = [
     {
-      schemaVersion: EVENT_SCHEMA_VERSION,
       _id: 'seed-event-001',
-      imagePath: '/uploads/ecovision-tiger-poach-sample.jpg',
-      originalName: 'tiger-perimeter-check.jpg',
+      imagePath: '/sample_images/tiger_portrait.jpg',
       location: 'East Gate Camera 02',
-      gps: { lat: 29.5412, lng: 78.7985, sector: 'East Gate Perimeter', source: 'sector_registry' },
       timestamp: '2026-09-24T18:45:00.000Z',
-      cameraType: 'infrared',
-      preprocessing: {
-        method: 'OpenCV-CLAHE',
-        mode: 'night_infrared_normalized',
-        clipLimit: 2.0,
-        tileGridSize: [8, 8],
-        contrastScore: 0.82,
-        meanLuminance: 46.2,
-        imageHash: 'a79eb19a5ca1bd283f74fff104dd749cdb2364e447a5e0c2369338a8ae76107e'
-      },
-      detections: [
-        {
-          id: 'human-1',
-          label: 'human',
-          species: 'Homo sapiens',
-          confidence: 0.88,
-          bbox: { x: 18.0, y: 19.0, width: 25.0, height: 48.0 },
-          model: 'YOLOv8n-8.4.172'
-        },
-        {
-          id: 'animal-1',
-          label: 'animal',
-          species: 'Tiger',
-          confidence: 0.94,
-          bbox: { x: 52.0, y: 35.0, width: 38.0, height: 50.0 },
-          model: 'YOLOv8n-8.4.172',
-          reid: {
-            identity: 'TGR-014',
-            species: 'Tiger',
-            status: 'known',
-            similarity: 0.95,
-            embeddingModel: 'SiameseNet-adapter'
-          }
-        }
-      ],
-      animalIdentity: {
-        identity: 'TGR-014',
-        species: 'Tiger',
-        status: 'known',
-        similarity: 0.95
-      },
-      identityStatus: 'known',
-      threatLevel: 'high',
-      reviewStatus: 'pending',
-      inferenceMetadata: {
-        modelVersion: 'yolov8n-8.4.172',
-        confidenceThreshold: 0.20,
-        processingTimeMs: 142.5,
-        device: 'CPU'
-      },
-      rawInference: [
-        { rawLabel: 'person', confidence: 0.88, bbox: { x: 18.0, y: 19.0, width: 25.0, height: 48.0 } },
-        { rawLabel: 'cat', confidence: 0.94, bbox: { x: 52.0, y: 35.0, width: 38.0, height: 50.0 } }
-      ],
-      notes: [],
-      createdAt: '2026-09-24T18:45:10.000Z',
-      updatedAt: '2026-09-24T18:45:10.000Z'
+      reviewStatus: 'pending'
     },
     {
-      schemaVersion: EVENT_SCHEMA_VERSION,
       _id: 'seed-event-002',
-      imagePath: '/uploads/elephant-waterhole-sample.jpg',
-      originalName: 'elephant-waterhole-04.jpg',
+      imagePath: '/sample_images/elephant_on_savannah.jpg',
       location: 'North Waterhole 04',
-      gps: { lat: 29.5568, lng: 78.7690, sector: 'North Waterhole', source: 'sector_registry' },
       timestamp: '2026-09-23T14:15:00.000Z',
-      cameraType: 'daylight',
-      preprocessing: {
-        method: 'OpenCV-CLAHE',
-        mode: 'daylight_normalized',
-        clipLimit: 2.0,
-        tileGridSize: [8, 8],
-        contrastScore: 0.65,
-        meanLuminance: 142.8,
-        imageHash: 'f482d8c392aa0c4627d28716b5e02874bc29a8a7164b4c73919e8cf1b3d5402a'
-      },
-      detections: [
-        {
-          id: 'animal-1',
-          label: 'animal',
-          species: 'Elephant',
-          confidence: 0.96,
-          bbox: { x: 22.0, y: 25.0, width: 55.0, height: 60.0 },
-          model: 'YOLOv8n-8.4.172',
-          reid: {
-            identity: 'ELP-003',
-            species: 'Elephant',
-            status: 'known',
-            similarity: 0.98,
-            embeddingModel: 'SiameseNet-adapter'
-          }
-        }
-      ],
-      animalIdentity: {
-        identity: 'ELP-003',
-        species: 'Elephant',
-        status: 'known',
-        similarity: 0.98
-      },
-      identityStatus: 'known',
-      threatLevel: 'low',
-      reviewStatus: 'confirmed',
-      inferenceMetadata: {
-        modelVersion: 'yolov8n-8.4.172',
-        confidenceThreshold: 0.30,
-        processingTimeMs: 128.0,
-        device: 'CPU'
-      },
-      rawInference: [
-        { rawLabel: 'elephant', confidence: 0.96, bbox: { x: 22.0, y: 25.0, width: 55.0, height: 60.0 } }
-      ],
-      notes: ['Confirmed as resident herd patriarch ELP-003.'],
-      createdAt: '2026-09-23T14:15:15.000Z',
-      updatedAt: '2026-09-23T14:30:00.000Z'
+      reviewStatus: 'confirmed'
     }
   ];
+
+  return examples.map(({ _id, ...event }) => ({
+    _id,
+    ...formatEventDocument({
+      ...event,
+      originalName: path.basename(event.imagePath),
+      createdAt: event.timestamp,
+      updatedAt: event.timestamp,
+      preprocessing: { method: 'Reference photo' },
+      detections: formatSampleDetections(getSampleAnnotation(event.imagePath.slice(1))),
+      inferenceMetadata: {
+        inferenceMode: 'sample_annotation',
+        modelVersion: 'Verified sample annotation',
+        evaluationEligible: false
+      }
+    })
+  }));
 }

@@ -75,6 +75,7 @@ export function buildEvaluationSummary(events = [], {
   yoloReportPath = path.join(repoRoot, 'ml', 'training', 'eval_report.json'),
   reidReportPath = path.join(repoRoot, 'ml', 'reid', 'eval_report.json')
 } = {}) {
+  events = events.filter((event) => event.inferenceMetadata?.evaluationEligible !== false);
   const yoloReport = readJsonIfExists(yoloReportPath);
   const reidReport = readJsonIfExists(reidReportPath);
 

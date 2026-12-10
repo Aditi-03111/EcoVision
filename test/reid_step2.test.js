@@ -97,7 +97,7 @@ print("PYTHON_REID_OK")
       assert.equal(typeof evalReport.mAP, 'number');
 
       // 6. pipeline.py --action embed extracts 512-dim embedding when weights exist, and reports missing cleanly when absent
-      const sampleImg = path.join(repoRoot, 'sample_images/01_tiger_reid_TGR014.jpg');
+      const sampleImg = path.join(repoRoot, 'sample_images/tiger_portrait.jpg');
       const embedOut = execFileSync(
         'python3',
         [
@@ -136,12 +136,12 @@ print("PYTHON_REID_OK")
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ecovision-reid-js-'));
     try {
       const store = await createJsonStore(tmpDir);
-      const sampleImg = path.join(repoRoot, 'sample_images/01_tiger_reid_TGR014.jpg');
+      const sampleImg = path.join(repoRoot, 'sample_images/tiger_portrait.jpg');
 
       // 1. Missing weights => graceful heuristic fallback
       const fallbackRes = await identifyAnimals({
         detections: [{ id: 'animal-1', label: 'animal', species: 'Tiger', confidence: 0.9, bbox: { x: 10, y: 10, width: 50, height: 50 } }],
-        image: { path: sampleImg, originalName: '01_tiger_reid_TGR014.jpg', timestamp: new Date().toISOString() },
+        image: { path: sampleImg, originalName: 'tiger_portrait.jpg', timestamp: new Date().toISOString() },
         store,
         reidWeightsPath: path.join(tmpDir, 'missing_reid.pt')
       });

@@ -21,50 +21,64 @@ import {
   Database,
   MapPin,
   Clock,
-  Sparkles
+  Sparkles,
+  Moon,
+  Sun
 } from 'lucide-react';
+
+const THEME_STORAGE_KEY = 'ecovision-landing-theme';
 
 export function LandingPage({ onOpenApp }) {
   const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('pipeline');
   const [selectedNode, setSelectedNode] = useState('Node 07');
+  const [theme, setTheme] = useState(() => (
+    localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'
+  ));
+  const darkTheme = theme === 'dark';
+
+  function toggleTheme() {
+    const nextTheme = darkTheme ? 'light' : 'dark';
+    setTheme(nextTheme);
+    localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+  }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-200 antialiased selection:bg-blue-500/30 selection:text-blue-200 overflow-x-hidden">
+    <div className="landing-page min-h-screen antialiased overflow-x-hidden" data-theme={theme}>
       {/* SECTION 1 - PILL NAVBAR */}
       <nav className="fixed top-6 inset-x-0 z-50 mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="glass-nav rounded-full px-5 sm:px-7 py-3.5 flex items-center justify-between shadow-2xl transition-all">
+        <div className="glass-nav landing-surface rounded-full px-3 sm:px-7 py-3.5 flex items-center justify-between shadow-2xl transition-all">
           {/* Logo */}
-          <a href="#" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-neutral-950 shadow-md group-hover:scale-105 transition-transform duration-300">
-              <ShieldCheck className="w-5 h-5 text-neutral-950 stroke-[2.2]" />
+          <a href="#" className="flex items-center gap-2 sm:gap-3 group">
+            <div className="w-9 h-9 rounded-full landing-primary flex items-center justify-center shadow-md group-hover:scale-105 transition-transform duration-300">
+              <ShieldCheck className="w-5 h-5 stroke-[2.2]" />
             </div>
-            <span className="font-semibold text-sm tracking-tight text-white group-hover:text-blue-300 transition-colors">
+            <span className="font-semibold text-sm tracking-tight landing-title transition-colors">
               EcoVision
             </span>
           </a>
 
           {/* Center Links */}
-          <div className="hidden md:flex items-center gap-7 text-xs font-medium text-neutral-300 tracking-wide">
-            <a href="#live-preview" className="hover:text-white transition-colors duration-200">
+          <div className="hidden lg:flex items-center gap-7 text-xs font-medium landing-muted tracking-wide">
+            <a href="#live-preview" className="landing-link transition-colors duration-200">
               Live Monitor
             </a>
-            <a href="#how-it-works" className="hover:text-white transition-colors duration-200">
+            <a href="#how-it-works" className="landing-link transition-colors duration-200">
               Re-ID Database
             </a>
-            <a href="#live-preview" className="hover:text-white transition-colors duration-200">
+            <a href="#live-preview" className="landing-link transition-colors duration-200">
               Threat Alerts
             </a>
-            <a href="#how-it-works" className="hover:text-white transition-colors duration-200">
+            <a href="#how-it-works" className="landing-link transition-colors duration-200">
               Pipeline
             </a>
-            <a href="#tech-stack" className="hover:text-white transition-colors duration-200">
+            <a href="#tech-stack" className="landing-link transition-colors duration-200">
               Analytics
             </a>
             {/* Green pill: Edge Nodes Online */}
             <button
               onClick={onOpenApp}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 hover:text-emerald-200 transition-all text-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full landing-status transition-all text-xs"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
               Edge Nodes Online
@@ -72,10 +86,20 @@ export function LandingPage({ onOpenApp }) {
           </div>
 
           {/* Right Action */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Dark theme"
+              aria-pressed={darkTheme}
+              title={darkTheme ? 'Switch to cream theme' : 'Switch to dark theme'}
+              className="landing-tag landing-theme-toggle transition-colors"
+            >
+              {darkTheme ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+            </button>
             <button
               onClick={onOpenApp}
-              className="bg-neutral-200 text-neutral-900 rounded-full px-5 py-2 text-xs font-medium hover:bg-white hover:shadow-lg transition-all duration-300 active:scale-95"
+              className="landing-primary rounded-full px-3 sm:px-5 py-2 text-xs font-medium hover:shadow-lg transition-all duration-300 active:scale-95"
             >
               Open Dashboard
             </button>
@@ -89,21 +113,21 @@ export function LandingPage({ onOpenApp }) {
           {/* Left Column (col-span-5) */}
           <div className="lg:col-span-5 flex flex-col items-start gap-6">
             {/* Top Pill Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-neutral-800 bg-neutral-900/60 text-neutral-300 shadow-inner">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium landing-surface landing-muted">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               <span>New: Night-Vision Re-ID with CLAHE + Siamese Networks</span>
             </div>
 
             {/* Headline */}
-            <h1 className="text-5xl sm:text-6xl lg:text-7xl font-bold tracking-tight text-white leading-[1.06]">
+            <h1 className="text-5xl sm:text-6xl lg:text-7xl font-bold tracking-tight landing-title leading-[1.06]">
               Guarding Wildlife, <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-neutral-100 via-neutral-300 to-neutral-400">
+              <span className="landing-accent">
                 Without a Collar.
               </span>
             </h1>
 
             {/* Subtext */}
-            <p className="text-neutral-400 text-base sm:text-lg font-light leading-relaxed max-w-lg">
+            <p className="landing-muted text-base sm:text-lg font-light leading-relaxed max-w-lg">
               Non-invasive individual animal re-identification and real-time anti-poaching alerts. EcoVision recognizes tigers and leopards by their stripes and spots across day and night, and notifies rangers within seconds of a human or vehicle intrusion.
             </p>
 
@@ -111,7 +135,7 @@ export function LandingPage({ onOpenApp }) {
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <button
                 onClick={onOpenApp}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-medium text-sm px-7 py-3.5 rounded-2xl shadow-[0_0_40px_-10px_rgba(37,99,235,0.4)] transition-all duration-300 active:scale-95 flex items-center gap-2 group"
+                className="landing-primary font-medium text-sm px-7 py-3.5 rounded-2xl shadow-md transition-all duration-300 active:scale-95 flex items-center gap-2 group"
               >
                 Open Dashboard
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
@@ -119,34 +143,34 @@ export function LandingPage({ onOpenApp }) {
 
               <button
                 onClick={() => setIsVideoModalOpen(true)}
-                className="border border-white/20 hover:border-white/40 text-neutral-200 font-medium text-sm px-6 py-3.5 rounded-2xl hover:bg-white/5 transition-all duration-300 flex items-center gap-2"
+                className="landing-surface landing-link font-medium text-sm px-6 py-3.5 rounded-2xl transition-all duration-300 flex items-center gap-2"
               >
-                <Play className="w-4 h-4 fill-white" />
+                <Play className="w-4 h-4 fill-current" />
                 Watch Demo
               </button>
             </div>
 
             {/* Metrics & Icons Row (Replaces Avatars + Rating) */}
-            <div className="flex items-center gap-4 pt-6 border-t border-neutral-900/80 w-full">
+            <div className="flex items-center gap-4 pt-6 border-t landing-divider w-full">
               <div className="flex -space-x-2">
-                <div className="w-10 h-10 rounded-full bg-neutral-900 border border-white/15 flex items-center justify-center text-blue-400 shadow-lg">
+                <div className="w-10 h-10 rounded-full landing-surface flex items-center justify-center landing-accent shadow-lg">
                   <Camera className="w-4 h-4" />
                 </div>
-                <div className="w-10 h-10 rounded-full bg-neutral-900 border border-white/15 flex items-center justify-center text-emerald-400 shadow-lg">
+                <div className="w-10 h-10 rounded-full landing-surface flex items-center justify-center landing-olive shadow-lg">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
-                <div className="w-10 h-10 rounded-full bg-neutral-900 border border-white/15 flex items-center justify-center text-purple-400 shadow-lg">
+                <div className="w-10 h-10 rounded-full landing-surface flex items-center justify-center landing-rust shadow-lg">
                   <PawPrint className="w-4 h-4" />
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-white text-xs sm:text-sm font-semibold">
+                  <span className="landing-title text-xs sm:text-sm font-semibold">
                     94.8% Rank-1 Re-ID · &lt;38ms Edge Inference
                   </span>
                 </div>
-                <p className="text-neutral-400 text-xs mt-0.5">
+                <p className="landing-muted text-xs mt-0.5">
                   Real-time Siamese triplet embeddings on NVIDIA Jetson edge nodes
                 </p>
               </div>
@@ -159,12 +183,8 @@ export function LandingPage({ onOpenApp }) {
               {/* Card 1: Tall Image (row-span-2) - RE-IDENTIFICATION */}
               <div className="row-span-2 rounded-[2rem] overflow-hidden relative group shadow-2xl bg-neutral-900 border border-neutral-800/50">
                 <img
-                  src="/uploads/ecovision-tiger-poach-sample.jpg"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = 'https://images.unsplash.com/photo-1561731216-c3a4d99437d5?q=80&w=1000&auto=format&fit=crop';
-                  }}
-                  alt="Stripe-Level Individual Tiger Re-ID"
+                  src="/sample_images/tiger_portrait.jpg"
+                  alt="Tiger portrait"
                   className="w-full h-full object-cover duration-700 group-hover:scale-105 transition-transform"
                 />
 
@@ -187,7 +207,7 @@ export function LandingPage({ onOpenApp }) {
                 <div className="absolute top-4 right-4 glass-card px-3 py-1.5 rounded-xl border border-emerald-500/30 flex items-center gap-2 shadow-lg backdrop-blur-md">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                   <span className="text-[10px] font-mono font-bold text-emerald-300 tracking-wider">
-                    MATCH: T-014 · 0.12
+                    TIGER SAMPLE
                   </span>
                 </div>
 
@@ -200,7 +220,7 @@ export function LandingPage({ onOpenApp }) {
                     Stripe-Level Individual ID
                   </h3>
                   <p className="text-[11px] text-neutral-300 mt-0.5">
-                    95% cosine similarity vs catalog
+                    Compare stripe patterns across sightings
                   </p>
                 </div>
               </div>
@@ -210,12 +230,8 @@ export function LandingPage({ onOpenApp }) {
                 <div className="w-full h-full relative">
                   {/* Split visual: Left is dark IR, Right is CLAHE enhanced */}
                   <img
-                    src="/uploads/ecovision-rhino-sample.jpg"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = 'https://images.unsplash.com/photo-1547970810-dc1eac37d174?q=80&w=1000&auto=format&fit=crop';
-                    }}
-                    alt="CLAHE-Enhanced IR Feed"
+                    src="/sample_images/greater_one_horned_rhino.jpg"
+                    alt="Greater one-horned rhinoceros in a grassy clearing"
                     className="w-full h-full object-cover duration-700 group-hover:scale-105 transition-transform filter grayscale contrast-150"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/90 via-transparent to-transparent pointer-events-none" />
@@ -223,10 +239,10 @@ export function LandingPage({ onOpenApp }) {
                   {/* Before/After Split Line Pill */}
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between text-[9px] font-mono text-neutral-300 pointer-events-none">
                     <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-sm border border-white/10">
-                      RAW IR 850nm
+                      RHINO SAMPLE
                     </span>
                     <span className="px-2 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-800/50">
-                      CLAHE CLIP: 2.0
+                      GRAYSCALE PREVIEW
                     </span>
                   </div>
 
@@ -236,10 +252,10 @@ export function LandingPage({ onOpenApp }) {
 
                 <div className="absolute bottom-4 left-4 right-4">
                   <span className="text-[10px] uppercase tracking-widest text-purple-400 font-semibold px-2 py-0.5 rounded bg-purple-950/60 border border-purple-800/40">
-                    NIGHT VISION
+                    MONITORING
                   </span>
                   <h3 className="text-white font-medium text-sm mt-1">
-                    CLAHE-Enhanced IR Feed
+                    Greater one-horned rhino
                   </h3>
                 </div>
               </div>
@@ -340,80 +356,80 @@ export function LandingPage({ onOpenApp }) {
       </section>
 
       {/* SECTION 3 - HOW IT WORKS (4 STEP CARDS) */}
-      <section id="how-it-works" className="py-24 border-t border-neutral-900 max-w-6xl mx-auto px-4 sm:px-6">
+      <section id="how-it-works" className="py-24 border-t landing-divider max-w-6xl mx-auto px-4 sm:px-6">
         <div className="text-center max-w-2xl mx-auto mb-16">
-          <span className="text-xs uppercase tracking-widest text-emerald-400 font-semibold px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+          <span className="text-xs uppercase tracking-widest landing-status font-semibold px-3 py-1 rounded-full">
             Pipeline Architecture
           </span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white mt-3">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight landing-title mt-3">
             From Camera Shutter to Ranger Dispatch in &lt;1s
           </h2>
-          <p className="text-neutral-400 text-sm mt-3 leading-relaxed">
+          <p className="landing-muted text-sm mt-3 leading-relaxed">
             Engineered for edge deployment in low-power, zero-connectivity jungle reserves with decentralized LoRa mesh networking.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* Step 1 */}
-          <div className="glass-card rounded-2xl p-6 transition-all duration-300 hover:border-neutral-700 group relative">
-            <div className="text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider mb-4">
+          <div className="landing-surface rounded-2xl p-6 transition-all duration-300 group relative">
+            <div className="text-[10px] font-mono landing-olive font-bold uppercase tracking-wider mb-4">
               Step 01
             </div>
-            <div className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform border border-white/5">
-              <Camera className="w-6 h-6 text-blue-400" />
+            <div className="w-12 h-12 landing-tag rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
+              <Camera className="w-6 h-6 landing-accent" />
             </div>
-            <h3 className="text-base font-semibold text-white mb-2">
+            <h3 className="text-base font-semibold landing-title mb-2">
               PIR Motion Capture
             </h3>
-            <p className="text-neutral-400 text-xs leading-relaxed">
+            <p className="landing-muted text-xs leading-relaxed">
               Passive infrared sensors wake the edge camera in 8ms, capturing high-resolution 4K frames across daylight or 850nm night IR.
             </p>
           </div>
 
           {/* Step 2 */}
-          <div className="glass-card rounded-2xl p-6 transition-all duration-300 hover:border-neutral-700 group relative">
-            <div className="text-[10px] font-mono text-purple-400 font-bold uppercase tracking-wider mb-4">
+          <div className="landing-surface rounded-2xl p-6 transition-all duration-300 group relative">
+            <div className="text-[10px] font-mono landing-accent font-bold uppercase tracking-wider mb-4">
               Step 02
             </div>
-            <div className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform border border-white/5">
-              <Sparkles className="w-6 h-6 text-purple-400" />
+            <div className="w-12 h-12 landing-tag rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
+              <Sparkles className="w-6 h-6 landing-accent" />
             </div>
-            <h3 className="text-base font-semibold text-white mb-2">
+            <h3 className="text-base font-semibold landing-title mb-2">
               OpenCV CLAHE Preprocess
             </h3>
-            <p className="text-neutral-400 text-xs leading-relaxed">
+            <p className="landing-muted text-xs leading-relaxed">
               Contrast-Limited Adaptive Histogram Equalization standardizes unpredictable night illumination and strips away thermal haze.
             </p>
           </div>
 
           {/* Step 3 */}
-          <div className="glass-card rounded-2xl p-6 transition-all duration-300 hover:border-neutral-700 group relative">
-            <div className="text-[10px] font-mono text-amber-400 font-bold uppercase tracking-wider mb-4">
+          <div className="landing-surface rounded-2xl p-6 transition-all duration-300 group relative">
+            <div className="text-[10px] font-mono landing-ochre font-bold uppercase tracking-wider mb-4">
               Step 03
             </div>
-            <div className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform border border-white/5">
-              <Cpu className="w-6 h-6 text-amber-400" />
+            <div className="w-12 h-12 landing-tag rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
+              <Cpu className="w-6 h-6 landing-ochre" />
             </div>
-            <h3 className="text-base font-semibold text-white mb-2">
+            <h3 className="text-base font-semibold landing-title mb-2">
               YOLOv8 Edge Detect
             </h3>
-            <p className="text-neutral-400 text-xs leading-relaxed">
+            <p className="landing-muted text-xs leading-relaxed">
               Optimized tensor models localize species, humans, and unauthorized vehicles in &lt;38ms with normalized bounding coordinates.
             </p>
           </div>
 
           {/* Step 4 */}
-          <div className="glass-card rounded-2xl p-6 transition-all duration-300 hover:border-neutral-700 group relative">
-            <div className="text-[10px] font-mono text-rose-400 font-bold uppercase tracking-wider mb-4">
+          <div className="landing-surface rounded-2xl p-6 transition-all duration-300 group relative">
+            <div className="text-[10px] font-mono landing-rust font-bold uppercase tracking-wider mb-4">
               Step 04
             </div>
-            <div className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform border border-white/5">
-              <ShieldAlert className="w-6 h-6 text-rose-400" />
+            <div className="w-12 h-12 landing-tag rounded-xl flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
+              <ShieldAlert className="w-6 h-6 landing-rust" />
             </div>
-            <h3 className="text-base font-semibold text-white mb-2">
+            <h3 className="text-base font-semibold landing-title mb-2">
               Siamese Re-ID & Threat Alert
             </h3>
-            <p className="text-neutral-400 text-xs leading-relaxed">
+            <p className="landing-muted text-xs leading-relaxed">
               128-d deep metric embeddings re-identify coat patterns. If human or vehicle intrusion is detected, encrypted alerts dispatch instantly.
             </p>
           </div>
@@ -421,19 +437,19 @@ export function LandingPage({ onOpenApp }) {
       </section>
 
       {/* SECTION 4 - LIVE DASHBOARD & RADAR PREVIEW */}
-      <section id="live-preview" className="py-20 border-t border-neutral-900 max-w-6xl mx-auto px-4 sm:px-6">
+      <section id="live-preview" className="py-20 border-t landing-divider max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-4">
           <div>
-            <span className="text-xs uppercase tracking-widest text-blue-400 font-semibold px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20">
+            <span className="text-xs uppercase tracking-widest landing-tag font-semibold px-3 py-1 rounded-full">
               Tactical Surveillance Radar
             </span>
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white mt-3">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight landing-title mt-3">
               Live Field Node Telemetry
             </h2>
           </div>
           <button
             onClick={onOpenApp}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400 hover:text-emerald-300 px-4 py-2 rounded-xl bg-emerald-950/40 border border-emerald-800/40 transition-colors w-fit"
+            className="inline-flex items-center gap-2 text-xs font-semibold landing-status px-4 py-2 rounded-xl transition-colors w-fit"
           >
             <Activity className="w-4 h-4 animate-pulse" />
             Launch Full Interactive Console →
@@ -610,41 +626,41 @@ export function LandingPage({ onOpenApp }) {
       </section>
 
       {/* SECTION 5 - TECH STACK STRIP */}
-      <section id="tech-stack" className="py-14 border-y border-neutral-900 bg-neutral-950/60">
+      <section id="tech-stack" className="py-14 border-y landing-divider landing-strip">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <p className="text-center text-[11px] uppercase tracking-[3px] text-neutral-500 font-semibold mb-8">
+          <p className="text-center text-[11px] uppercase tracking-[3px] landing-muted font-semibold mb-8">
             Engineered with Production-Grade Deep Learning & Edge Frameworks
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-10 text-xs font-mono font-semibold tracking-wider text-neutral-400">
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+          <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-10 text-xs font-mono font-semibold tracking-wider landing-muted">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-orange-400"></span>
               PyTorch
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-blue-400"></span>
               OpenCV CLAHE
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-yellow-400"></span>
               Ultralytics YOLOv8
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
               NVIDIA Jetson Nano
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-green-500"></span>
               MongoDB
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-neutral-300"></span>
               Express.js
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-cyan-400"></span>
               React 19
             </div>
-            <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2 hover:text-white hover:border-neutral-700 transition-colors">
+            <div className="landing-surface px-4 py-2 rounded-xl flex items-center gap-2 landing-link transition-colors">
               <span className="w-2 h-2 rounded-full bg-lime-400"></span>
               Node.js
             </div>
@@ -653,31 +669,31 @@ export function LandingPage({ onOpenApp }) {
       </section>
 
       {/* SECTION 6 - SIMPLE PRODUCT FOOTER (NO COLLEGE/COURSE MENTIONS) */}
-      <footer className="border-t border-neutral-900 bg-neutral-950">
+      <footer className="border-t landing-divider">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 pb-10 border-b border-neutral-900">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 pb-10 border-b landing-divider">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-950 shadow-md">
-                <ShieldCheck className="w-4 h-4 text-neutral-950" />
+              <div className="w-8 h-8 rounded-full landing-primary flex items-center justify-center shadow-md">
+                <ShieldCheck className="w-4 h-4" />
               </div>
               <div>
-                <span className="font-bold text-sm text-white tracking-tight block">EcoVision</span>
-                <span className="text-xs text-neutral-500">Endangered Wildlife Re-ID & Edge Poaching Detection</span>
+                <span className="font-bold text-sm landing-title tracking-tight block">EcoVision</span>
+                <span className="text-xs landing-muted">Endangered Wildlife Re-ID & Edge Poaching Detection</span>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-6 text-xs text-neutral-400">
-              <a href="#live-preview" className="hover:text-white transition-colors">Live Monitor</a>
-              <a href="#how-it-works" className="hover:text-white transition-colors">Re-ID Catalog</a>
-              <a href="#live-preview" className="hover:text-white transition-colors">Threat Protocols</a>
-              <a href="#tech-stack" className="hover:text-white transition-colors">Pipeline Architecture</a>
-              <button onClick={onOpenApp} className="text-blue-400 hover:text-blue-300 font-medium">
+            <div className="flex flex-wrap items-center gap-6 text-xs landing-muted">
+              <a href="#live-preview" className="landing-link transition-colors">Live Monitor</a>
+              <a href="#how-it-works" className="landing-link transition-colors">Re-ID Catalog</a>
+              <a href="#live-preview" className="landing-link transition-colors">Threat Protocols</a>
+              <a href="#tech-stack" className="landing-link transition-colors">Pipeline Architecture</a>
+              <button onClick={onOpenApp} className="landing-accent landing-link font-medium">
                 Open Dashboard →
               </button>
             </div>
           </div>
 
-          <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
+          <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs landing-muted">
             <p>EcoVision © 2026. All rights reserved.</p>
             <div className="flex items-center gap-6">
               <span>Autonomous Edge Intelligence</span>

@@ -8,7 +8,7 @@ export const VALID_THREAT_LEVELS = ['low', 'medium', 'high'];
 export const VALID_IDENTITY_STATUSES = ['known', 'new', 'uncertain', 'not_applicable'];
 export const VALID_CAMERA_TYPES = ['daylight', 'infrared', 'thermal', 'covert', 'standard'];
 export const VALID_TRIAGE_STATUSES = ['open', 'acknowledged', 'dispatched', 'resolved'];
-export const VALID_INFERENCE_MODES = ['model', 'demo_augmented', 'fallback'];
+export const VALID_INFERENCE_MODES = ['model', 'demo_augmented', 'fallback', 'sample_annotation'];
 
 /**
  * Validates and normalizes an event document.
@@ -74,7 +74,8 @@ export function validateEvent(event) {
     if (!det.id || typeof det.label !== 'string') {
       throw new Error('Each detection must have an id and label.');
     }
-    if (typeof det.confidence !== 'number' || det.confidence < 0 || det.confidence > 1) {
+    const annotated = inferenceMode === 'sample_annotation' && det.confidence === null;
+    if (!annotated && (!Number.isFinite(det.confidence) || det.confidence < 0 || det.confidence > 1)) {
       throw new Error(`Invalid detection confidence: ${det.confidence}. Must be between 0 and 1.`);
     }
     if (!det.bbox || typeof det.bbox !== 'object') {
@@ -104,7 +105,7 @@ export function validateEvent(event) {
 export function formatEventDocument(event) {
   const now = new Date().toISOString();
   const location = event.location?.trim() || 'Unspecified camera trap';
-  const gps = event.gps && typeof event.gps.lat === 'number' && typeof event.gps.lng === 'number'
+  const gps = event.gps === null || (event.gps && typeof event.gps.lat === 'number' && typeof event.gps.lng === 'number')
     ? event.gps
     : resolveLocationGps(location);
   return {

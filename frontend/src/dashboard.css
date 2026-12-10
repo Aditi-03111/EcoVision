@@ -1,5 +1,6 @@
-/* The operational dashboard shares its palette across all workspaces. */
-.app-shell {
+/* The dashboard and landing page share the paper palette. */
+.app-shell,
+.landing-page {
   --dash-bg: #f4f1e9;
   --dash-sidebar: #ebe7dc;
   --dash-card: #fcfaf5;
@@ -14,10 +15,50 @@
   --dash-olive: #555f43;
   --dash-selected: #dfe8e7;
   color-scheme: light;
-  grid-template-columns: 232px minmax(0, 1fr);
   background: var(--dash-bg);
   color: var(--dash-text);
 }
+
+.app-shell { grid-template-columns: 232px minmax(0, 1fr); }
+
+.landing-page[data-theme="dark"] {
+  --dash-bg: #101110;
+  --dash-sidebar: #2b312b;
+  --dash-card: #191c1a;
+  --dash-soft: #222622;
+  --dash-border: #3b423d;
+  --dash-text: #f3f0e8;
+  --dash-muted: #b9c0b8;
+  --dash-ink: #a6d0d6;
+  --dash-focus: #90bdc6;
+  --dash-rust: #f0a593;
+  --dash-ochre: #e3c27d;
+  --dash-olive: #c8d3b1;
+  --landing-primary-text: #142a30;
+  --landing-primary-hover: #bfdee3;
+  --landing-status-bg: #283027;
+  color-scheme: dark;
+}
+
+.landing-page .landing-surface { background: var(--dash-card); border: 1px solid var(--dash-border); }
+.landing-page .landing-strip { background: var(--dash-soft); }
+.landing-page .landing-divider { border-color: var(--dash-border); }
+.landing-page .landing-title { color: var(--dash-text); }
+.landing-page .landing-muted { color: var(--dash-muted); }
+.landing-page .landing-accent { color: var(--dash-ink); }
+.landing-page .landing-olive { color: var(--dash-olive); }
+.landing-page .landing-rust { color: var(--dash-rust); }
+.landing-page .landing-ochre { color: var(--dash-ochre); }
+.landing-page .landing-link:hover { color: var(--dash-ink); }
+.landing-page .landing-primary { background: var(--dash-ink); color: var(--landing-primary-text, #fffcf5); }
+.landing-page button.landing-primary:hover { background: var(--landing-primary-hover, #203e48); }
+.landing-page .landing-status { background: var(--landing-status-bg, #e6e7db); border: 1px solid var(--dash-border); color: var(--dash-olive); }
+.landing-page button.landing-status:hover { background: var(--dash-sidebar); }
+.landing-page .landing-tag { background: var(--dash-soft); border: 1px solid var(--dash-border); color: var(--dash-ink); }
+.landing-page .landing-theme-toggle { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; }
+.landing-page .landing-theme-toggle:hover { background: var(--dash-sidebar); }
+.landing-page .glass-card { color: #e5e5e5; }
+.landing-page :focus-visible { outline: 2px solid var(--dash-focus); outline-offset: 3px; }
 
 .app-shell :focus-visible {
   outline: 2px solid var(--dash-focus);
@@ -288,7 +329,7 @@
 .dashboard-threat.medium { background: #f1e8d7; color: var(--dash-ochre); }
 .dashboard-threat.low { background: #e6e7db; color: var(--dash-olive); }
 .scanner-status.is-live { background: var(--dash-selected); color: var(--dash-ink); }
-.scanner-status { white-space: normal; }
+.scanner-status { white-space: normal; text-transform: none; }
 
 .evidence-preview {
   position: relative;
@@ -393,7 +434,9 @@
 }
 .observation-dialog::backdrop { background: #211e1870; }
 .observation-form { display: grid; gap: 15px; padding: 21px; }
-.observation-pickers, .observation-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.observation-pickers, .observation-coordinates { display: grid; gap: 9px; }
+.observation-pickers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.observation-coordinates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .observation-picker {
   position: relative;
   display: grid;
@@ -427,6 +470,8 @@
 .observation-samples { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--dash-muted); font-size: 12px; }
 .observation-error { margin: 0; color: var(--dash-rust); font-size: 12px; }
 .observation-fields { display: grid; gap: 10px; }
+.observation-location-tools, .hotspot-site-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.observation-location-tools span { color: var(--dash-muted); font-size: 11px; }
 .observation-fields label, .scanner-link-field { font-size: 12px; color: var(--dash-muted); min-width: 0; }
 .observation-fields input, .scanner-link-field input {
   display: block;
@@ -516,6 +561,75 @@
 .app-shell :is(.profile-btn.confirm, .triage-chip.active) { color: #fffcf5; background: var(--dash-ink); border-color: transparent; }
 .app-shell .hotspot-toolbar { gap: 10px; }
 .app-shell .leaflet-map-canvas { height: clamp(320px, 55svh, 600px); }
+.hotspot-map-layout { display: grid; gap: 10px; min-width: 0; }
+.hotspot-map-layout.has-sites { grid-template-columns: minmax(0, 1fr) minmax(225px, 28%); }
+.hotspot-map-layout .leaflet-map-frame { position: relative; isolation: isolate; min-width: 0; }
+.hotspot-coordinate-tile {
+  background-color: #e6ebe5;
+  background-image: linear-gradient(#a5b4a74d 1px, transparent 1px), linear-gradient(90deg, #a5b4a74d 1px, transparent 1px);
+  background-size: 25% 25%;
+  border: 1px solid #b7c1b7;
+  color: #52665c;
+  font-size: 10px;
+  padding: 3px 5px;
+}
+.hotspot-empty,
+.hotspot-basemap-status { position: absolute; z-index: 500; border: 1px solid var(--dash-border); background: var(--dash-card); }
+.hotspot-empty {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  width: max-content;
+  max-width: 80%;
+  padding: 13px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 13px;
+}
+.hotspot-empty p { margin: 0; color: var(--dash-muted); font-size: 12px; }
+.hotspot-basemap-status { bottom: 20px; left: 7px; padding: 4px 6px; border-radius: 4px; color: var(--dash-muted); font-size: 10px; }
+.hotspot-sites {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: clamp(320px, 55svh, 600px);
+  padding: 12px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-border);
+  border-radius: 9px;
+}
+.hotspot-site-heading { justify-content: space-between; margin-bottom: 8px; }
+.hotspot-site-heading .dashboard-secondary { padding: 3px 7px; min-height: 28px; }
+.hotspot-sites h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.hotspot-site-list { display: grid; gap: 4px; max-height: 37%; overflow: auto; flex-shrink: 0; }
+.hotspot-site-list button, .hotspot-site-events button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: 1px solid var(--dash-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dash-text);
+  padding: 6px 7px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+.hotspot-site-list button strong, .hotspot-site-events .dashboard-threat { margin-left: auto; }
+.hotspot-site-list button[aria-pressed="true"], .hotspot-site-events button:hover { background: var(--dash-selected); }
+.hotspot-site-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dash-olive); }
+.hotspot-site-dot.medium { background: #a47c31; }
+.hotspot-site-dot.high { background: var(--dash-rust); }
+.hotspot-coordinates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; color: var(--dash-muted); font-size: 11px; }
+.hotspot-coordinates small { width: 100%; font-size: 10px; }
+.hotspot-site-events { display: grid; gap: 4px; margin: 0; padding: 0; min-height: 0; overflow: auto; list-style: none; }
+.hotspot-site-list small, .hotspot-site-events small { display: block; color: var(--dash-muted); font-size: 10px; margin-top: 2px; }
+.hotspot-marker-popup { display: grid; justify-items: start; gap: 7px; color: var(--dash-text); }
+.hotspot-marker-popup button { border: 0; background: transparent; color: var(--dash-ink); padding: 0; text-decoration: underline; cursor: pointer; }
 .app-shell .eval-card { min-width: 0; overflow: auto; }
 .app-shell .triage-rank { color: var(--dash-ink); }
 .app-shell .profile-card.profile-candidate { border-color: #c8b68e; }
@@ -624,5 +738,6 @@
   .dashboard-scanner .scanner-stage { min-height: 180px; }
   .dashboard-scanner.scanner-compact .scanner-stage { min-height: 0; }
   .app-shell .eval-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .hotspot-map-layout.has-sites { grid-template-columns: minmax(0, 1fr); }
   .app-shell :is(.alert-engine-bar, .hotspot-toolbar, .eval-gold-bar) { align-items: flex-start; flex-direction: column; }
 }

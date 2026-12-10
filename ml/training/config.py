@@ -24,11 +24,7 @@ COCO_TO_ECOVISION = {
     "bus": "vehicle",
     "truck": "vehicle",
     "boat": "vehicle",
-    "cat": "tiger",      # Closest COCO proxy for big cats in baseline comparison
     "elephant": "elephant",
-    "cow": "rhino",      # Closest COCO proxy for large ungulates in baseline comparison
-    "horse": "deer",
-    "sheep": "deer",
 }
 
 DEFAULT_SPLIT_RATIOS = {

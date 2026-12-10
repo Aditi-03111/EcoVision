@@ -11,6 +11,7 @@ import { EvaluationPanel } from './components/EvaluationPanel.jsx';
 import { NotificationToast } from './components/NotificationToast.jsx';
 import { LiveScanner } from './components/LiveScanner.jsx';
 import { nowLocal } from './utils/formatters.jsx';
+import { appendDeviceCoordinates } from './utils/geolocation.js';
 import './styles.css';
 import './dashboard.css';
 
@@ -35,8 +36,19 @@ export function App() {
   const [search, setSearch] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [notification, setNotification] = useState(null);
+  const notifiedIntruders = useRef(new Set());
   const [highlightedEventId, setHighlightedEventId] = useState(null);
   const refreshVersion = useRef(0);
+
+  function presentNotification(next) {
+    if (next.intruder) {
+      const seen = notifiedIntruders.current;
+      if (seen.has(next.id)) return;
+      seen.add(next.id);
+      if (seen.size > 100) seen.delete(seen.values().next().value);
+    }
+    setNotification((current) => current?.intruder && !next.intruder ? current : next);
+  }
 
   async function refresh() {
     const version = ++refreshVersion.current;
@@ -73,8 +85,13 @@ export function App() {
       clearTimeout(pending);
       pending = setTimeout(refresh, 100);
     };
+    const onEventChange = (message) => {
+      scheduleRefresh();
+      const { notification: next } = JSON.parse(message.data);
+      if (next) presentNotification(next);
+    };
     updates.onopen = scheduleRefresh;
-    updates.addEventListener('event-change', scheduleRefresh);
+    updates.addEventListener('event-change', onEventChange);
     return () => {
       clearTimeout(pending);
       updates.close();
@@ -100,8 +117,12 @@ export function App() {
       const body = new FormData();
       body.append('image', file);
       body.append('location', form.location || 'East Gate Camera 02');
-      if (form.lat !== '' && form.lat !== undefined) body.append('lat', String(form.lat));
-      if (form.lng !== '' && form.lng !== undefined) body.append('lng', String(form.lng));
+      if (form.gpsSource === 'device_gps') {
+        appendDeviceCoordinates(body, { lat: form.lat, lng: form.lng, accuracy: form.gpsAccuracy });
+      } else {
+        if (form.lat !== '') body.append('lat', String(form.lat));
+        if (form.lng !== '') body.append('lng', String(form.lng));
+      }
       
       let isoTimestamp = new Date().toISOString();
       if (form.timestamp) {
@@ -121,6 +142,9 @@ export function App() {
       const createdEvent = await response.json();
       setFile(null);
       setUploadOpen(false);
+      setForm((previous) => previous.gpsSource === 'device_gps' ? {
+        ...previous, lat: '', lng: '', gpsSource: undefined, gpsAccuracy: undefined
+      } : previous);
       
       // Immediately inject into local state so user sees output instantly
       setEvents((prev) => [createdEvent, ...prev.filter((e) => e._id !== createdEvent._id)]);
@@ -129,14 +153,19 @@ export function App() {
       // Trigger animal recognition alert toast notification
       const identity = createdEvent.animalIdentity;
       const primaryDet = createdEvent.detections?.[0];
-      const speciesName = identity?.species || primaryDet?.species || (primaryDet?.label === 'human' ? 'Human Activity' : primaryDet?.label === 'vehicle' ? 'Vehicle Intrusion' : 'Wildlife Activity');
+      const person = createdEvent.detections?.find(({ label }) => label === 'human');
+      const mode = createdEvent.inferenceMetadata?.inferenceMode ?? 'model';
+      const intruder = Boolean(person) && (mode === 'model' || mode === 'sample_annotation');
+      const speciesName = identity?.species || (primaryDet?.label === 'human' ? 'Person' : primaryDet?.species || primaryDet?.label || 'No detections');
       const virtualId = identity?.identity || primaryDet?.reid?.identity || 'Unassigned / New Record';
       const similarity = identity?.similarity ?? primaryDet?.reid?.similarity;
       const matchScore = Number.isFinite(similarity) ? Math.round(similarity * 100) : null;
       const vidTimestamp = primaryDet?.videoTimestamp ?? createdEvent.detections?.find(d => d.videoTimestamp !== undefined)?.videoTimestamp;
 
-      setNotification({
+      presentNotification({
         id: createdEvent._id,
+        intruder,
+        preview: mode === 'sample_annotation',
         species: speciesName,
         virtualId: virtualId,
         matchScore: matchScore,
@@ -144,7 +173,7 @@ export function App() {
         location: createdEvent.location,
         timestamp: createdEvent.timestamp,
         mediaType: createdEvent.mediaType || 'image',
-        videoTimestamp: vidTimestamp
+        videoTimestamp: intruder ? person.videoTimestamp : vidTimestamp
       });
 
       // Background sync with server

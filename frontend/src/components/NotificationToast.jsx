@@ -2,14 +2,11 @@ import React from 'react';
 import {
   BellRing,
   ShieldAlert,
-  ShieldCheck,
   Film,
-  Camera,
   MapPin,
   Clock,
   X,
   ArrowRight,
-  Sparkles,
   PawPrint
 } from 'lucide-react';
 import { formatDate } from '../utils/formatters.jsx';
@@ -17,21 +14,23 @@ import { formatDate } from '../utils/formatters.jsx';
 export function NotificationToast({ notification, onClose, onJumpToEvent }) {
   if (!notification) return null;
 
-  const isHighThreat = notification.threat === 'high';
+  const isThreatAlert = notification.threat === 'high' || notification.intruder;
   const isVideo = notification.mediaType === 'video';
+  const title = notification.intruder
+    ? (notification.preview ? 'Demo intruder alert' : 'Possible intruder')
+    : isVideo ? 'Video Recognition Alert' : 'Camera-Trap Detection Alert';
 
   return (
     <aside
-      className={`notification-toast ${isHighThreat ? 'threat-alert' : 'info-alert'}`}
-      role="status"
-      aria-live="polite"
+      className={`notification-toast ${isThreatAlert ? 'threat-alert' : 'info-alert'}`}
+      role={notification.intruder && !notification.preview ? 'alert' : 'status'}
     >
       <div className="notif-header">
         <div className="notif-badge">
-          <span className={`pulse-dot ${isHighThreat ? 'bg-red-400' : 'bg-emerald-400'}`} />
-          {isHighThreat ? <ShieldAlert size={14} className="text-red-400" /> : <BellRing size={14} className="text-emerald-400" />}
+          <span className={`pulse-dot ${isThreatAlert ? 'bg-red-400' : 'bg-emerald-400'}`} />
+          {isThreatAlert ? <ShieldAlert size={14} className="text-red-400" /> : <BellRing size={14} className="text-emerald-400" />}
           <span className="notif-type">
-            {isVideo ? 'Video Recognition Alert' : 'Camera-Trap Detection Alert'}
+            {title}
           </span>
         </div>
 
@@ -44,18 +43,22 @@ export function NotificationToast({ notification, onClose, onJumpToEvent }) {
         <div className="notif-main">
           <div className="notif-species-row">
             <span className="notif-icon-wrap">
-              {isVideo ? <Film size={18} className="text-blue-400" /> : <PawPrint size={18} className="text-emerald-400" />}
+              {notification.intruder ? <ShieldAlert size={18} className="text-red-400" /> : isVideo ? <Film size={18} className="text-blue-400" /> : <PawPrint size={18} className="text-emerald-400" />}
             </span>
             <div>
               <h4 className="notif-title">
-                {notification.species}
+                {notification.intruder ? 'Person detected' : notification.species}
               </h4>
-              <p className="notif-virtual-id">
-                Virtual ID: <strong>{notification.virtualId}</strong>
-                {Number.isFinite(notification.matchScore) && (
-                  <span className="notif-score">({notification.matchScore}% Match)</span>
-                )}
-              </p>
+              {notification.intruder ? (
+                <p className="notif-virtual-id">{notification.preview ? 'Verified sample preview' : 'Review the observation to confirm.'}</p>
+              ) : (
+                <p className="notif-virtual-id">
+                  Virtual ID: <strong>{notification.virtualId}</strong>
+                  {Number.isFinite(notification.matchScore) && (
+                    <span className="notif-score">({notification.matchScore}% Match)</span>
+                  )}
+                </p>
+              )}
             </div>
           </div>
 

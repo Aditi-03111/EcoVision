@@ -13,3 +13,4 @@ exports/
 ml/**/datasets/
 ml/**/_demo*/
 ml/**/runs/
+backend/ml/weights/efficientnet_b2_rwightman-c35c1473.pth

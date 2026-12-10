@@ -31,20 +31,33 @@ export function validateGpsCoordinates(lat, lng) {
   };
 }
 
-export function resolveLocationGps(location = '', explicitLat = null, explicitLng = null) {
+export function resolveLocationGps(location = '', explicitLat = null, explicitLng = null, { source, accuracy } = {}) {
   const hasLat = explicitLat !== null && explicitLat !== undefined && String(explicitLat).trim() !== '';
   const hasLng = explicitLng !== null && explicitLng !== undefined && String(explicitLng).trim() !== '';
 
-  if (hasLat || hasLng) {
+  if (source === 'unavailable') {
+    if (hasLat || hasLng) throw new Error('Unavailable GPS cannot include coordinates.');
+    return null;
+  }
+
+  if (hasLat || hasLng || source === 'device_gps') {
     if (!hasLat || !hasLng) {
       throw new Error('Both lat and lng must be provided together when specifying GPS coordinates.');
     }
     const validated = validateGpsCoordinates(explicitLat, explicitLng);
-    return {
+    const gps = {
       ...validated,
       sector: location?.trim() || 'Custom GPS',
-      source: 'explicit'
+      source: source === 'device_gps' ? source : 'explicit'
     };
+    if (source === 'device_gps' && accuracy !== undefined) {
+      const meters = Number(accuracy);
+      if (String(accuracy).trim() === '' || !Number.isFinite(meters) || meters < 0) {
+        throw new Error('GPS accuracy must be a non-negative number of meters.');
+      }
+      gps.accuracy = Math.round(meters);
+    }
+    return gps;
   }
 
   const lower = String(location || '').toLowerCase();

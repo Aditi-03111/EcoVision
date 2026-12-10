@@ -21,6 +21,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:4000',
       '/uploads': 'http://127.0.0.1:4000',
+      '/sample_images': 'http://127.0.0.1:4000',
       '/sample_videos': 'http://127.0.0.1:4000'
     }
   },

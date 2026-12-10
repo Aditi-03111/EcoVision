@@ -12,12 +12,14 @@ Supports:
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import random
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import cv2
 import numpy as np
@@ -296,83 +298,44 @@ def collect_records(input_dir: Path) -> list[dict]:
     return records
 
 
-def build_demo_dataset(repo_root: Path, output_dir: Path, seed: int = 42) -> Path:
-    """
-    Build a small synthetic/sample YOLO dataset from `sample_images/` & `sample_videos/*.jpg`
-    plus synthetic multi-site variations so training & evaluation scripts can be verified locally.
-    """
-    raw_dir = output_dir / "_demo_raw"
-    (raw_dir / "images").mkdir(parents=True, exist_ok=True)
-    (raw_dir / "labels").mkdir(parents=True, exist_ok=True)
+def build_demo_dataset(repo_root: Path, output_dir: Path, seed: int = 42, **prepare_options) -> Path:
+    """Build a smoke-test dataset from one verified still per sample scene."""
+    for directory in ("images", "labels"):
+        if any(file.is_file() for file in (output_dir / directory).rglob("*")):
+            raise ValueError(f"Choose a fresh demo output directory to avoid mixing labels: {output_dir}")
 
-    sample_sources = []
-    for folder in (repo_root / "sample_images", repo_root / "sample_videos"):
-        if folder.exists():
-            for p in sorted(folder.glob("*.jpg")):
-                sample_sources.append(p)
+    manifest = json.loads((repo_root / "backend/ml/samples/annotations.json").read_text(encoding="utf-8"))
+    with TemporaryDirectory(prefix="ecovision-demo-") as staging:
+        raw_dir = Path(staging)
+        (raw_dir / "images").mkdir()
+        (raw_dir / "labels").mkdir()
+        metadata = {}
 
-    keyword_to_class = [
-        ("tiger", "tiger"),
-        ("elephant", "elephant"),
-        ("rhino", "rhino"),
-        ("leopard", "leopard"),
-        ("deer", "deer"),
-        ("zebra", "deer"),
-        ("bear", "tiger"),
-        ("human", "human"),
-        ("intruder", "human"),
-        ("vehicle", "vehicle"),
-        ("patrol", "vehicle"),
-    ]
-
-    metadata = {}
-    site_names = ["site_north_ridge", "site_east_gate", "site_waterhole_04", "site_south_sector", "site_perimeter_05"]
-
-    idx = 0
-    for src in sample_sources:
-        lower = src.name.lower()
-        matched_classes = [cls_name for kw, cls_name in keyword_to_class if kw in lower]
-        if not matched_classes:
-            matched_classes = ["deer"]
-
-        # Create 2 site variations per source image so site-stratified 80/10/10 has >= 5 sites
-        for copy_i in range(2):
-            site = site_names[(idx + copy_i) % len(site_names)]
-            out_name = f"{site}__{src.stem}_{copy_i}.jpg"
-            dst_img = raw_dir / "images" / out_name
-            dst_lbl = raw_dir / "labels" / f"{Path(out_name).stem}.txt"
-
-            img = cv2.imread(str(src))
-            if img is None:
+        for group in manifest:
+            still = next((asset for asset in group["assets"] if Path(asset["file"]).suffix in IMAGE_EXTS), None)
+            if still is None:
                 continue
-            if copy_i == 1:
-                img = cv2.convertScaleAbs(img, alpha=0.82, beta=-10)
-            cv2.imwrite(str(dst_img), img)
-
             boxes = []
-            for b_i, cls_name in enumerate(matched_classes[:2]):
-                cls_id = CLASS_TO_ID[cls_name]
-                xc = 0.35 + 0.25 * b_i
-                yc = 0.50
-                boxes.append((cls_id, xc, yc, 0.38, 0.45))
-            write_yolo_labels(dst_lbl, boxes)
-            metadata[out_name] = {"site": site}
-            idx += 1
+            for obj in group["objects"]:
+                name = obj["species"].lower() if obj["label"] == "animal" else obj["label"]
+                if name not in CLASS_TO_ID:
+                    continue
+                box = obj["bbox"]
+                x, y, width, height = (box[field] for field in ("x", "y", "width", "height"))
+                boxes.append((CLASS_TO_ID[name], (x + width / 2) / 100, (y + height / 2) / 100, width / 100, height / 100))
 
-    # Fallback if sample folders were empty
-    if idx == 0:
-        for i in range(10):
-            site = site_names[i % len(site_names)]
-            out_name = f"{site}__synthetic_{i}.jpg"
-            img = np.full((320, 320, 3), 60 + (i * 15) % 120, dtype=np.uint8)
-            cv2.rectangle(img, (80, 80), (220, 220), (30, 180, 240), -1)
-            cv2.imwrite(str(raw_dir / "images" / out_name), img)
-            cls_id = i % len(WILDLIFE_CLASSES)
-            write_yolo_labels(raw_dir / "labels" / f"{Path(out_name).stem}.txt", [(cls_id, 0.47, 0.47, 0.44, 0.44)])
-            metadata[out_name] = {"site": site}
+            # A labeled animal outside the seven training classes is not an empty scene.
+            if group["objects"] and not boxes:
+                continue
+            source = repo_root / still["file"]
+            if hashlib.sha256(source.read_bytes()).hexdigest() != still["sha256"]:
+                raise ValueError(f"Sample contents changed; verify its annotation: {source}")
+            shutil.copy2(source, raw_dir / "images" / source.name)
+            write_yolo_labels(raw_dir / "labels" / f"{source.stem}.txt", boxes)
+            metadata[source.name] = {"site": f"demo_{source.stem}"}
 
-    (raw_dir / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-    return prepare_dataset(raw_dir, output_dir, augment_train=True, seed=seed)
+        (raw_dir / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        return prepare_dataset(raw_dir, output_dir, seed=seed, **prepare_options)
 
 
 def prepare_dataset(
@@ -465,7 +428,10 @@ def main():
 
     repo_root = Path(__file__).resolve().parents[2]
     if args.create_demo:
-        yaml_path = build_demo_dataset(repo_root, args.output_dir, seed=args.seed)
+        yaml_path = build_demo_dataset(
+            repo_root, args.output_dir, seed=args.seed,
+            augment_train=not args.no_augment, grayscale_prob=args.grayscale_prob, mosaic_count=args.mosaic_count,
+        )
     elif args.input_dir:
         yaml_path = prepare_dataset(
             args.input_dir,

@@ -69,7 +69,7 @@ export function RangerTriageQueue({
         <div className="alert-engine-info">
           <div className="alert-engine-title">
             <Bell size={16} className="text-rose-400" />
-            <strong>High Threat Alert Dispatch</strong>
+            <strong>Intruder and threat alerts</strong>
             <span className={`mode-pill ${alertsConfig?.mockMode !== false ? 'mock' : 'live'}`}>
               {alertsConfig?.mockMode !== false ? 'Mock Demo Mode' : 'Live Mode'}
             </span>

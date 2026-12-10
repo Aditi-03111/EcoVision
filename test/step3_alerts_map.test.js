@@ -18,7 +18,7 @@ import {
   dispatchWithRetry,
   sendTelegramAlert,
   sendEmailAlert,
-  dispatchHighThreatAlerts,
+  dispatchThreatAlerts,
   clearAlertLog
 } from '../backend/services/alerting.js';
 import { createJsonStore } from '../backend/db/store.js';
@@ -38,6 +38,11 @@ describe('Step 3: Alerting, Retry Handling, GPS Metadata & Triage Sorting', () =
     assert.throws(() => validateGpsCoordinates(95, 78), /Invalid latitude/);
     assert.throws(() => validateGpsCoordinates(29, -190), /Invalid longitude/);
     assert.throws(() => resolveLocationGps('Cam 1', '29.5', null), /Both lat and lng/);
+    assert.deepEqual(resolveLocationGps('Phone GPS', '12.971598', '77.594566', { source: 'device_gps', accuracy: '8.5' }), {
+      lat: 12.971598, lng: 77.594566, sector: 'Phone GPS', source: 'device_gps', accuracy: 9
+    });
+    assert.equal(resolveLocationGps('Live phone scan', undefined, undefined, { source: 'unavailable' }), null);
+    assert.throws(() => resolveLocationGps('Phone GPS', '12.9', '77.5', { source: 'device_gps', accuracy: '-2' }), /accuracy/);
   });
 
   test('getTimeOfDayBucket and sortEventsForTriage prioritize threat level then recency', () => {
@@ -145,7 +150,7 @@ describe('Step 3: Alerting, Retry Handling, GPS Metadata & Triage Sorting', () =
     assert.equal(emLive.attempts, 2);
   });
 
-  test('dispatchHighThreatAlerts skips low/medium threats and persists dispatch audit to store', async () => {
+  test('alerts for a person at medium threat and saves the dispatch audit', async () => {
     clearAlertLog();
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ecovision-alerts-'));
     try {
@@ -158,8 +163,26 @@ describe('Step 3: Alerting, Retry Handling, GPS Metadata & Triage Sorting', () =
         threatLevel: 'low',
         detections: []
       });
-      const skipped = await dispatchHighThreatAlerts(lowEvent, { store });
+      const skipped = await dispatchThreatAlerts(lowEvent, { store });
       assert.equal(skipped.triggered, false);
+
+      const mediumEvent = await store.createEvent({
+        imagePath: '/uploads/medium.jpg',
+        originalName: 'medium.jpg',
+        location: 'East Gate Camera 02',
+        timestamp: '2026-10-12T18:00:00.000Z',
+        threatLevel: 'medium',
+        detections: [{ id: 'human-1', label: 'human', species: 'Homo sapiens', confidence: 0.92, bbox: { x: 10, y: 15, width: 30, height: 40 } }]
+      });
+      const intruder = await dispatchThreatAlerts(mediumEvent, { store });
+      assert.equal(intruder.triggered, true);
+      assert.equal(intruder.dispatches.length, 2);
+      assert.match(intruder.dispatches[0].preview, /POSSIBLE INTRUDER/);
+      assert.match(intruder.dispatches[0].preview, /Priority: MEDIUM/);
+      assert.equal((await store.getEventById(mediumEvent._id)).alertDispatches.length, 1);
+
+      const vehicleOnly = await dispatchThreatAlerts({ ...mediumEvent, detections: [{ label: 'vehicle' }] });
+      assert.equal(vehicleOnly.triggered, false);
 
       const highEvent = await store.createEvent({
         imagePath: '/uploads/high.jpg',
@@ -169,7 +192,7 @@ describe('Step 3: Alerting, Retry Handling, GPS Metadata & Triage Sorting', () =
         threatLevel: 'high',
         detections: []
       });
-      const sent = await dispatchHighThreatAlerts(highEvent, { store });
+      const sent = await dispatchThreatAlerts(highEvent, { store });
       assert.equal(sent.triggered, true);
       assert.equal(sent.dispatches.length, 2);
 

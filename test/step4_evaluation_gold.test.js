@@ -41,8 +41,8 @@ describe('Step 4: Evaluation Metrics, Confusion Matrix & Gold Dataset Export', (
           _id: 'evt-conf-1',
           reviewStatus: 'confirmed',
           location: 'East Gate Camera 02',
-          originalName: '01_tiger_reid_TGR014.jpg',
-          imagePath: '/sample_images/01_tiger_reid_TGR014.jpg',
+          originalName: 'tiger_portrait.jpg',
+          imagePath: '/sample_images/tiger_portrait.jpg',
           animalIdentity: { identity: 'TGR-014', species: 'Tiger' },
           detections: [
             {
@@ -59,8 +59,8 @@ describe('Step 4: Evaluation Metrics, Confusion Matrix & Gold Dataset Export', (
           _id: 'evt-rej-1',
           reviewStatus: 'rejected',
           location: 'Perimeter Road Track 05',
-          originalName: '03_vehicle_intrusion.jpg',
-          imagePath: '/sample_images/03_vehicle_intrusion.jpg',
+          originalName: 'car_on_dirt_road.jpg',
+          imagePath: '/sample_images/car_on_dirt_road.jpg',
           detections: [
             {
               id: 'vehicle-1',

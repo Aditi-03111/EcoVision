@@ -33,8 +33,19 @@ function publish(clients, name, data) {
   }
 }
 
-export function publishEventChange(event) {
-  publish(eventClients, 'event-change', { id: event._id });
+export function publishEventChange(event, { notifyIntruder = false } = {}) {
+  const person = notifyIntruder && event.detections?.find(({ label }) => label === 'human');
+  const notification = person ? {
+    id: event._id,
+    intruder: true,
+    preview: event.inferenceMetadata?.inferenceMode === 'sample_annotation',
+    threat: event.threatLevel,
+    location: event.location,
+    timestamp: event.timestamp,
+    mediaType: event.mediaType,
+    videoTimestamp: person.videoTimestamp
+  } : undefined;
+  publish(eventClients, 'event-change', { id: event._id, notification });
 }
 
 export function installLiveScannerRoutes(app) {
@@ -47,15 +58,20 @@ export function installLiveScannerRoutes(app) {
       return res.status(400).json({ error: 'Invalid scanner session.' });
     }
     const key = `${room}:${role}`;
-    const clients = signalClients.get(key) ?? new Set();
-    if (clients.size) {
-      return res.status(409).json({ error: 'This scanner session already has a connection for that role.' });
-    }
+    const otherRole = role === 'camera' ? 'viewer' : 'camera';
+    const otherKey = `${room}:${otherRole}`;
+    const previous = signalClients.get(key);
+    const clients = new Set();
     signalClients.set(key, clients);
+    if (previous?.size) {
+      publish(signalClients.get(otherKey) ?? [], 'signal', { type: 'left' });
+      publish(previous, 'signal', { type: 'replaced' });
+      for (const client of previous) client.end();
+    }
     subscribe(res, clients, () => {
+      if (signalClients.get(key) !== clients) return;
       signalClients.delete(key);
-      const otherRole = role === 'camera' ? 'viewer' : 'camera';
-      publish(signalClients.get(`${room}:${otherRole}`) ?? [], 'signal', { type: 'left' });
+      publish(signalClients.get(otherKey) ?? [], 'signal', { type: 'left' });
     });
   });
 
@@ -85,18 +101,32 @@ export function endScannerFrame(room) {
 }
 
 export function scannerEventKey(room, location, detections) {
-  const now = Date.now();
-  for (const [key, expiresAt] of recentDetections) {
-    if (expiresAt <= now) recentDetections.delete(key);
-  }
   const labels = [...new Set(detections.map(({ label, species }) => species || label))].sort();
   return JSON.stringify([room, location.toLowerCase(), labels]);
 }
 
-export function shouldSaveScannerEvent(key) {
-  return !recentDetections.has(key);
+function sameLocation(first, second) {
+  if (!first || !second) return !first && !second;
+  if (first.source !== 'device_gps' && second.source !== 'device_gps') {
+    return first.lat === second.lat && first.lng === second.lng;
+  }
+  const longitudeDelta = ((first.lng - second.lng + 540) % 360) - 180;
+  const scaledLongitude = longitudeDelta * Math.cos((first.lat + second.lat) * Math.PI / 360);
+  return Math.hypot(first.lat - second.lat, scaledLongitude) * 111195 <= 25;
 }
 
-export function markScannerEventSaved(key) {
-  recentDetections.set(key, Date.now() + cooldownMs);
+export function shouldSaveScannerEvent(key, gps) {
+  const now = Date.now();
+  for (const [savedKey, entries] of recentDetections) {
+    const current = entries.filter(({ expiresAt }) => expiresAt > now);
+    if (current.length) recentDetections.set(savedKey, current);
+    else recentDetections.delete(savedKey);
+  }
+  return !(recentDetections.get(key) ?? []).some(({ coordinates }) => sameLocation(coordinates, gps));
+}
+
+export function markScannerEventSaved(key, coordinates) {
+  const entries = recentDetections.get(key) ?? [];
+  entries.push({ coordinates, expiresAt: Date.now() + cooldownMs });
+  recentDetections.set(key, entries);
 }
