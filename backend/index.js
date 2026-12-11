@@ -227,7 +227,7 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
       preprocessing,
       cameraType,
       thresholdOverride,
-      useSampleAnnotations: !room
+      useSampleAnnotations: !room && req.body.runModel !== 'true'
     });
 
     let scannerKey;
@@ -249,7 +249,7 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
     const modelGenerated = detectionResult.inferenceMode === 'model';
     const reid = modelGenerated ? await identifyAnimals({
       detections: detectionResult.detections,
-      image: { ...input, preprocessing },
+      image: { ...input, preprocessing, keyframePath: detectionResult.keyframePath },
       store
     }) : { detections: detectionResult.detections, primaryIdentity: null };
     if (room && res.destroyed) return;

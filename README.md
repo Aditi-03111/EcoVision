@@ -1,6 +1,6 @@
 # EcoVision
 
-**EcoVision** is a wildlife monitoring and anti-poaching prototype. Upload camera-trap media or pair a phone camera with the laptop dashboard for live video and labeled detections. The detection pipeline uses OpenCV CLAHE, YOLOv8, and ResNet-50 animal re-identification with a heuristic fallback. Reviewers can triage high-threat events, inspect sightings on a Leaflet map, and export reviewed data for evaluation and training.
+**EcoVision** is a wildlife monitoring and anti-poaching prototype. Upload camera-trap media or pair a phone camera with the laptop dashboard for live video and labeled detections. The detection pipeline uses OpenCV CLAHE and YOLOv8. Individual matching uses a trained ResNet-50 checkpoint when installed, or assigns reviewable IDs and groups exact repeats of the same media. Reviewers can triage high-threat events, inspect sightings on a Leaflet map, and export reviewed data for evaluation and training.
 
 ---
 
@@ -135,9 +135,15 @@ curl -fL https://download.pytorch.org/models/efficientnet_b2_rwightman-c35c1473.
   -o backend/ml/weights/efficientnet_b2_rwightman-c35c1473.pth
 ```
 
-The classifier runs locally with the existing `torch` and `torchvision` dependencies. It refines coarse animal labels only when a supported species has a clear lead. You can also add a trained `yolov8_wildlife.pt` checkpoint or set `ECOVISION_YOLO_WEIGHTS` to choose a detector.
+The classifier runs locally with the existing `torch` and `torchvision` dependencies. It can refine localized animal crops to labels including snow leopard, red panda, giant panda, leatherback sea turtle, and axolotl when the classifier is confident. Results depend on the detector first locating the animal. You can also add a trained `yolov8_wildlife.pt` checkpoint or set `ECOVISION_YOLO_WEIGHTS` to choose a detector.
 
 Bundled media in `sample_images/` and `sample_videos/` displays **Verified sample** reference annotations matched by exact file content. Sample annotations have no model confidence score and are excluded from live alerts and Gold Dataset exports. Re-photographing a sample with the phone runs live inference on the new camera frame.
+
+### Test animal IDs and movement
+
+Upload one clear photo each of two known individuals of the same species, such as two tigers. In **Events Feed**, check the **Virtual ID** on each observation. Open **Animal Profiles** to compare the candidate profiles. If using bundled media, select **Run model on bundled samples** to run live inference instead of displaying the reference annotations. Uploading the same photo again checks same-file matching. A new view of the same individual tests learned re-identification and requires a trained checkpoint for a meaningful result. The current detector uses a single **Tiger** label across tiger subspecies.
+
+In **Live Scanner**, **Position changed in frame** appears when a single animal of a given species has an overlapping box that shifts between recent scans. It measures apparent movement, which can include movement of the camera. Eating, sleeping, and walking require an action-recognition model trained on labeled wildlife video.
 
 **New observation → Demo samples** includes separate **Rhino** and **Lions** photos. The greater one-horned rhinoceros photo is by BhuyanBhaskar and is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). [Photo source](https://commons.wikimedia.org/wiki/File:The_one-horned_rhinoceros_of_Kaziranga_National_Park.jpg)
 
@@ -155,7 +161,7 @@ npm test
 | `ECOVISION_YOLO_WEIGHTS` | Override YOLOv8 weights path | Auto (`yolov8_wildlife.pt` → `yolov8n.pt`) |
 | `ECOVISION_SPECIES_WEIGHTS` | Optional EfficientNet-B2 checkpoint used to refine coarse animal labels | `backend/ml/weights/efficientnet_b2_rwightman-c35c1473.pth` if installed |
 | `ECOVISION_REID_WEIGHTS` | Override ResNet-50 ReID checkpoint path | `backend/ml/weights/reid_resnet50.pt` |
-| `ECOVISION_REID_THRESHOLD` | Cosine similarity match threshold | `0.78` (trained) / `0.88` (heuristic) |
+| `ECOVISION_REID_THRESHOLD` | Cosine similarity match threshold for trained ReID | `0.78` |
 | `ECOVISION_TLS_CERT`, `ECOVISION_TLS_KEY` | Vite certificate and private key paths for trusted local HTTPS | Unset (HTTP) |
 | `ECOVISION_ALERTS_MOCK` | `true` for demo mock alerts, `false` for live | `true` (via `backend/config/alerts.json`) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Live Telegram Bot credentials | Unset (mock mode) |

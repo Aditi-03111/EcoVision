@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
 import { installLiveScannerRoutes, markScannerEventSaved, scannerEventKey, shouldSaveScannerEvent } from '../backend/services/liveScanner.js';
+import { addScannerMovement } from '../frontend/src/utils/scannerMovement.js';
+
+test('live movement needs a clear shift and one unambiguous animal per species', () => {
+  const tiger = { label: 'animal', species: 'Tiger', bbox: { x: 10, y: 10, width: 25, height: 20 } };
+  const shifted = { ...tiger, bbox: { ...tiger.bbox, x: 16 } };
+  const farAway = { ...tiger, bbox: { ...tiger.bbox, x: 60 } };
+  assert.equal(addScannerMovement([shifted], [tiger])[0].shiftedInFrame, true);
+  assert.equal(addScannerMovement([tiger], [tiger])[0].shiftedInFrame, undefined);
+  assert.equal(addScannerMovement([farAway], [tiger])[0].shiftedInFrame, undefined);
+  assert.equal(addScannerMovement([shifted, farAway], [tiger])[0].shiftedInFrame, undefined);
+});
 
 test('a scanner reconnect replaces the old camera and lets the viewer pair again', async () => {
   const app = express();

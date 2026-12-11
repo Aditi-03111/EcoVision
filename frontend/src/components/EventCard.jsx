@@ -86,7 +86,7 @@ export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
         </div>
         {identity && (
           <p className="observation-identity">
-            <strong>{identity.identity}</strong>
+            <strong>Virtual ID {identity.identity}</strong>
             {Number.isFinite(identity.similarity) && <span>{percent(identity.similarity)} identity match</span>}
             <span>{identity.profileStatus === 'candidate' || identity.status === 'uncertain' ? 'Candidate' : readable(identity.status)}</span>
           </p>
@@ -102,6 +102,7 @@ export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
               <dt>Source file</dt><dd>{event.originalName || '—'}</dd>
               <dt>Detector</dt><dd>{metadata?.modelVersion || '—'}</dd>
               <dt>Inference</dt><dd>{isSeeded ? 'Seeded example' : modeLabel}</dd>
+              {detections.some(({ reid }) => reid?.embeddingModel === 'Exact media match') && <><dt>Identity method</dt><dd>Same-file matching and ranger review</dd></>}
               {Number.isFinite(metadata?.confidenceThreshold) && <><dt>Threshold</dt><dd>{percent(metadata.confidenceThreshold)}</dd></>}
               {Number.isFinite(metadata?.processingTimeMs) && <><dt>Inference time</dt><dd>{Math.round(metadata.processingTimeMs)} ms{metadata.device && ` · ${metadata.device}`}</dd></>}
               {event.preprocessing?.method && <><dt>Preprocessing</dt><dd>{event.preprocessing.method}</dd></>}

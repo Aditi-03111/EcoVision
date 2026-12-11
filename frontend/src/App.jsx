@@ -116,6 +116,7 @@ export function App() {
     try {
       const body = new FormData();
       body.append('image', file);
+      if (form.runModel) body.append('runModel', 'true');
       body.append('location', form.location || 'East Gate Camera 02');
       if (form.gpsSource === 'device_gps') {
         appendDeviceCoordinates(body, { lat: form.lat, lng: form.lng, accuracy: form.gpsAccuracy });
@@ -142,9 +143,11 @@ export function App() {
       const createdEvent = await response.json();
       setFile(null);
       setUploadOpen(false);
-      setForm((previous) => previous.gpsSource === 'device_gps' ? {
-        ...previous, lat: '', lng: '', gpsSource: undefined, gpsAccuracy: undefined
-      } : previous);
+      setForm((previous) => ({
+        ...previous,
+        runModel: false,
+        ...(previous.gpsSource === 'device_gps' && { lat: '', lng: '', gpsSource: undefined, gpsAccuracy: undefined })
+      }));
       
       // Immediately inject into local state so user sees output instantly
       setEvents((prev) => [createdEvent, ...prev.filter((e) => e._id !== createdEvent._id)]);

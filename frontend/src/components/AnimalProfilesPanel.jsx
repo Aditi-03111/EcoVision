@@ -116,7 +116,7 @@ export function AnimalProfilesPanel({
           </div>
           <div className="profile-metrics">
             <span>{animal.sightingCount || 1} sightings</span>
-            <small>{animal.embeddingModel || 'SiameseNet-adapter'} ({animal.embeddingDim || animal.embedding?.length || 0}d)</small>
+            <small>{animal.embeddingModel === 'Exact media match' ? 'Same-file matching' : animal.embeddingModel || 'Legacy profile'}</small>
           </div>
         </div>
 

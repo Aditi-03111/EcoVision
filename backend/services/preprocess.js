@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -31,6 +32,8 @@ export async function preprocessImage(input, options = {}) {
   // If video file, return video stream telemetry and let YOLOv8 video pipeline handle frame CLAHE
   const isVideo = /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(input.originalName || input.path);
   if (isVideo) {
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of createReadStream(input.path)) hash.update(chunk);
     return {
       method: 'OpenCV-VideoCLAHE',
       mode: 'video_multiframe_adaptive',
@@ -38,7 +41,7 @@ export async function preprocessImage(input, options = {}) {
       tileGridSize: [tileGridSize, tileGridSize],
       contrastScore: 0.78,
       meanLuminance: 110.0,
-      imageHash: crypto.createHash('sha256').update(input.path).digest('hex'),
+      imageHash: hash.digest('hex'),
       imageDims: { width: 1280, height: 720 },
       enhancedPath: null,
       processingTimeMs: 15.0

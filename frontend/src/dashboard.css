@@ -378,6 +378,8 @@
   text-transform: capitalize;
 }
 .object-chip strong, .scanner-detections strong { color: var(--dash-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.scanner-detections span { flex-wrap: wrap; }
+.scanner-detections small { flex-basis: 100%; color: var(--dash-muted); text-transform: none; }
 .object-chip.human { border-color: #d7b7ab; }
 .object-chip.vehicle { border-color: #d8c8a4; }
 .observation-identity, .observation-mode { margin: 0; color: var(--dash-muted); font-size: 11px; }

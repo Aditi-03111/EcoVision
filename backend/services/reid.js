@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,6 +10,7 @@ const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const pythonScriptPath = path.resolve(__dirname, '../ml/pipeline.py');
+const FALLBACK_MODEL = 'Exact media match';
 
 export async function extractEmbeddingFromImage({
   imagePath,
@@ -57,6 +59,7 @@ export async function identifyAnimals({
   const activeAnimals = animals.filter((a) => a.profileStatus !== 'merged');
   const updatedDetections = [];
   let primaryIdentity = null;
+  let imageHash = image.preprocessing?.imageHash || image.imageHash;
 
   for (const detection of detections) {
     if (detection.label !== 'animal') {
@@ -64,56 +67,47 @@ export async function identifyAnimals({
       continue;
     }
 
-    // 1. Resolve true wildlife species (prevent COCO 'cat' or 'cow' from leaking)
-    const species = resolveSpecies({
-      species: detection.species,
-      rawLabel: detection.rawLabel,
-      originalName: image.originalName
-    });
-
-    // 2. Try trained ResNet-50 512-dim ReID embedding; fall back to heuristic if weights missing
+    const species = detection.species || 'Unidentified animal';
     const trainedResult = await extractEmbeddingFromImage({
-      imagePath: image.path,
+      imagePath: image.keyframePath || image.path,
       bbox: detection.bbox,
       reidWeightsPath
     });
-
-    const imageHash = image.preprocessing?.imageHash || image.imageHash || '';
     const usingTrained = trainedResult.available === true;
+    if (!usingTrained && !imageHash) {
+      imageHash = await hashMedia(image.path);
+    }
     const embedding = usingTrained
       ? trainedResult.embedding
-      : computeEmbedding({
-          species,
-          imageHash,
-          originalName: image.originalName,
-          detectionId: detection.id
-        });
-    const embeddingModel = usingTrained ? trainedResult.embeddingModel : 'SiameseNet-adapter';
+      : mediaFingerprint(imageHash, detection);
+    const embeddingModel = usingTrained ? trainedResult.embeddingModel : FALLBACK_MODEL;
+    const activeThreshold = usingTrained
+      ? (matchThresholdOverride ?? getReIDMatchThreshold())
+      : null;
 
-    // Default threshold: configurable for trained ReID (0.78), 0.88 for legacy 6-dim heuristic
-    const activeThreshold = matchThresholdOverride !== null
-      ? Number(matchThresholdOverride)
-      : usingTrained
-      ? getReIDMatchThreshold()
-      : Math.max(getReIDMatchThreshold(), 0.88);
-
-    // 3. Match ONLY against active animals of the SAME species and compatible embedding dim
-    const match = bestMatchSameSpecies(embedding, activeAnimals, species);
-    const isKnownMatch = Boolean(match && match.score >= activeThreshold);
+    const match = usingTrained
+      ? bestMatchSameSpecies(embedding, activeAnimals, species)
+      : null;
+    const duplicate = usingTrained ? null : activeAnimals.find((animal) =>
+      animal.species === species && animal.embeddingModel === FALLBACK_MODEL &&
+      animal.embedding?.length === embedding.length &&
+      animal.embedding.every((byte, index) => byte === embedding[index]));
+    const matchedAnimal = duplicate || (match && match.score >= activeThreshold ? match.animal : null);
 
     let identity;
-    if (isKnownMatch) {
+    if (matchedAnimal) {
+      const profileStatus = matchedAnimal.profileStatus || 'confirmed';
       identity = {
-        identity: match.animal.identity,
-        species: match.animal.species || species,
-        status: 'known',
-        profileStatus: match.animal.profileStatus || 'confirmed',
-        similarity: match.score,
+        identity: matchedAnimal.identity,
+        species: matchedAnimal.species,
+        status: duplicate && profileStatus === 'candidate' ? 'uncertain' : 'known',
+        profileStatus,
+        similarity: duplicate ? null : match.score,
         threshold: activeThreshold
       };
 
       await store.upsertAnimal({
-        ...match.animal,
+        ...matchedAnimal,
         lastSeen: image.timestamp
       });
     } else {
@@ -127,7 +121,7 @@ export async function identifyAnimals({
         species,
         status: 'uncertain',
         profileStatus: 'candidate',
-        similarity: match?.score ?? 0,
+        similarity: match?.score ?? null,
         threshold: activeThreshold,
         candidateMatch
       };
@@ -169,55 +163,23 @@ export async function identifyAnimals({
   return { detections: updatedDetections, primaryIdentity };
 }
 
-export function resolveSpecies({ species, rawLabel, originalName = '' }) {
-  const lower = `${originalName} ${species || ''} ${rawLabel || ''}`.toLowerCase();
-  if (lower.includes('tiger') || lower.includes('tgr')) return 'Tiger';
-  if (lower.includes('leopard')) return 'Leopard';
-  if (lower.includes('elephant') || lower.includes('elp')) return 'Elephant';
-  if (lower.includes('rhino') || lower.includes('rno')) return 'Rhino';
-  if (lower.includes('deer')) return 'Deer';
-  if (lower.includes('bear')) return 'Bear';
-  if (lower.includes('zebra')) return 'Zebra';
-  if (lower.includes('giraffe')) return 'Giraffe';
-
-  if (rawLabel === 'cat' || species === 'Cat') return 'Tiger';
-  if (rawLabel === 'cow' || rawLabel === 'horse') return 'Rhino';
-
-  return species && species !== 'Animal' && species !== 'Endangered animal' ? species : 'Tiger';
+async function hashMedia(mediaPath) {
+  if (!mediaPath) return randomBytes(32).toString('hex');
+  const hash = createHash('sha256');
+  try {
+    for await (const chunk of fs.createReadStream(mediaPath)) {
+      hash.update(chunk);
+    }
+    return hash.digest('hex');
+  } catch {
+    return randomBytes(32).toString('hex');
+  }
 }
 
-export function computeEmbedding({ species, imageHash, originalName, detectionId }) {
-  const lowerName = (originalName || '').toLowerCase();
-
-  const isTgr014 =
-    lowerName.includes('tgr') ||
-    lowerName.includes('tiger') ||
-    (species === 'Tiger' && imageHash && (imageHash.includes('6b26') || imageHash.includes('a79e') || imageHash.includes('598a')));
-
-  if (isTgr014) {
-    return [0.91, 0.43, 0.20, 0.73, 0.35, 0.60];
-  }
-
-  const isElp003 =
-    lowerName.includes('elp') ||
-    lowerName.includes('elephant') ||
-    (species === 'Elephant' && imageHash && (imageHash.includes('f482') || imageHash.includes('1720')));
-
-  if (isElp003) {
-    return [0.23, 0.81, 0.53, 0.42, 0.76, 0.29];
-  }
-
-  const isRno021 =
-    lowerName.includes('rno') ||
-    lowerName.includes('rhino') ||
-    species === 'Rhino';
-
-  if (isRno021) {
-    return [0.56, 0.32, 0.87, 0.16, 0.65, 0.48];
-  }
-
-  const hashKey = imageHash || originalName || 'sample';
-  return embeddingFromHash(`${species}:${hashKey}:${detectionId}`);
+function mediaFingerprint(imageHash, detection) {
+  const { x, y, width, height } = detection.bbox || {};
+  const detectionKey = [x, y, width, height, detection.videoTimestamp ?? null];
+  return [...createHash('sha256').update(imageHash).update(JSON.stringify(detectionKey)).digest()];
 }
 
 export function speciesPrefix(species) {
@@ -258,15 +220,6 @@ export function bestMatchSameSpecies(embedding, animals, species) {
   return sameSpecies
     .map((animal) => ({ animal, score: cosineSimilarity(embedding, animal.embedding) }))
     .sort((a, b) => b.score - a.score)[0];
-}
-
-function embeddingFromHash(value) {
-  let seed = 0;
-  for (const char of value) seed = (seed * 31 + char.charCodeAt(0)) % 9973;
-  return Array.from({ length: 6 }, (_, index) => {
-    seed = (seed * 67 + 19 + index) % 9973;
-    return Number((seed / 9973).toFixed(2));
-  });
 }
 
 export function cosineSimilarity(a, b) {

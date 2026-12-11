@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Copy, Radio, VideoOff } from 'lucide-react';
 import { appendDeviceCoordinates, coordinatesFromPosition, getDeviceGeolocation, positionOptions } from '../utils/geolocation.js';
 import { connectScannerPeer } from '../utils/scannerPeer.js';
+import { addScannerMovement } from '../utils/scannerMovement.js';
 
 function newRoom() {
   const room = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
@@ -129,6 +130,7 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
     const context = canvas.getContext('2d');
     let nextScan;
     let clearBoxes;
+    let lastScan;
 
     async function scan() {
       try {
@@ -166,8 +168,12 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'The frame could not be scanned.');
         if (controller.signal.aborted) return;
-        setDetections(result.detections);
-        peer.current?.update(result.detections);
+        const timestamp = Date.parse(capturedAt);
+        const previous = lastScan && timestamp - lastScan.timestamp <= 7_000 ? lastScan.detections : [];
+        const nextDetections = addScannerMovement(result.detections, previous);
+        lastScan = { timestamp, detections: result.detections };
+        setDetections(nextDetections);
+        peer.current?.update(nextDetections);
         setScanStatus(result.eventId ? 'Detection saved to Events Feed.' : '');
         clearTimeout(clearBoxes);
         clearBoxes = setTimeout(() => {
@@ -176,6 +182,7 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
         }, 2_500);
       } catch (error) {
         if (!controller.signal.aborted) {
+          lastScan = undefined;
           setScanStatus(error.message);
           setDetections([]);
           peer.current?.update([]);
@@ -292,8 +299,11 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
           {scanStatus && <p role="status">{scanStatus}</p>}
           {detections.length > 0 && (
             <div className="scanner-detections" aria-label="Live detections">
-              {detections.map(({ label, species, confidence }, index) => (
-                <span key={index}>{label === 'human' ? 'Person' : species || label}<strong>{Math.round(confidence * 100)}%</strong></span>
+              {detections.map(({ label, species, confidence, reid, shiftedInFrame }, index) => (
+                <span key={index}>{label === 'human' ? 'Person' : species || label}<strong>{Math.round(confidence * 100)}%</strong>
+                  {reid?.identity && <small>Virtual ID {reid.identity}</small>}
+                  {shiftedInFrame && <small title="The animal’s box shifted between scans. Camera movement can also shift the box.">Position changed in frame</small>}
+                </span>
               ))}
             </div>
           )}

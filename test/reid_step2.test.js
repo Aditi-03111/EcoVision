@@ -138,16 +138,27 @@ print("PYTHON_REID_OK")
       const store = await createJsonStore(tmpDir);
       const sampleImg = path.join(repoRoot, 'sample_images/tiger_portrait.jpg');
 
-      // 1. Missing weights => graceful heuristic fallback
-      const fallbackRes = await identifyAnimals({
-        detections: [{ id: 'animal-1', label: 'animal', species: 'Tiger', confidence: 0.9, bbox: { x: 10, y: 10, width: 50, height: 50 } }],
-        image: { path: sampleImg, originalName: 'tiger_portrait.jpg', timestamp: new Date().toISOString() },
+      // Untrained matching keeps distinct tiger sightings separate and groups exact repeats.
+      const detection = { id: 'animal-1', label: 'animal', species: 'Tiger', confidence: 0.9, bbox: { x: 10, y: 10, width: 50, height: 50 } };
+      const fallback = (imagePath, originalName, sighting = detection) => identifyAnimals({
+        detections: [sighting],
+        image: { path: imagePath, originalName, timestamp: new Date().toISOString() },
         store,
         reidWeightsPath: path.join(tmpDir, 'missing_reid.pt')
       });
+      const fallbackRes = await fallback(sampleImg, 'tiger-a.jpg');
       assert.equal(fallbackRes.detections[0].reid.fallback, true);
-      assert.equal(fallbackRes.detections[0].reid.embeddingModel, 'SiameseNet-adapter');
-      assert.equal(fallbackRes.primaryIdentity.identity, 'TGR-014');
+      assert.equal(fallbackRes.detections[0].reid.embeddingModel, 'Exact media match');
+      assert.match(fallbackRes.primaryIdentity.identity, /^TGR-CAND-/);
+      const secondTiger = await fallback(path.join(repoRoot, 'sample_videos/siberian_tiger_clip.mp4'), 'tiger-a.jpg');
+      assert.match(secondTiger.primaryIdentity.identity, /^TGR-CAND-/);
+      assert.notEqual(secondTiger.primaryIdentity.identity, fallbackRes.primaryIdentity.identity);
+      const repeat = await fallback(sampleImg, 'different-filename.jpg');
+      assert.equal(repeat.primaryIdentity.identity, fallbackRes.primaryIdentity.identity);
+      assert.equal(repeat.primaryIdentity.status, 'uncertain');
+      assert.equal(repeat.primaryIdentity.similarity, null);
+      const panda = await fallback(sampleImg, 'tiger.jpg', { ...detection, species: 'Red panda' });
+      assert.equal(panda.primaryIdentity.species, 'Red panda');
 
       // 2. Create a minimal 512-dim ResNet-50 checkpoint in tmpDir
       const weightsOut = path.join(tmpDir, 'reid_resnet50.pt');

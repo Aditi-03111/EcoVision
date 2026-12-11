@@ -186,6 +186,15 @@ export function ObservationDialog({ open, onClose, form, setForm, file, setFile,
           ))}
         </div>
         {sampleError && <p role="alert" className="observation-error">{sampleError}</p>}
+        {file && (
+          <label className="triage-checkbox">
+            <input type="checkbox" checked={Boolean(form.runModel)} onChange={(event) => {
+              const runModel = event.target.checked;
+              setForm((previous) => ({ ...previous, runModel }));
+            }} />
+            Run model on bundled samples
+          </label>
+        )}
 
         <div className="observation-fields">
           <label>Camera location<input autoComplete="off" name="location" value={form.location} onChange={updateField} placeholder="East Gate Camera 02" /></label>

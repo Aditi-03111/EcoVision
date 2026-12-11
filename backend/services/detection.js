@@ -67,9 +67,9 @@ export async function detectObjects({
     };
   }
 
-  // Use CLAHE-enhanced image for single-frame detection when available on disk
+  // Keep natural contrast in daylight. Use CLAHE to recover detail in dark frames.
   let inferenceImagePath = imagePath;
-  if (!isVideo && preprocessing?.enhancedPath) {
+  if (!isVideo && preprocessing?.mode === 'night_infrared_normalized' && preprocessing.enhancedPath) {
     const candidateEnhanced = path.join(path.dirname(imagePath), path.basename(preprocessing.enhancedPath));
     if (fs.existsSync(candidateEnhanced)) {
       inferenceImagePath = candidateEnhanced;
