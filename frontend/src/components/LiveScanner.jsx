@@ -28,6 +28,10 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
   const [starting, setStarting] = useState(false);
   const [watching, setWatching] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
+  const [zonePoints, setZonePoints] = useState([]);
+  const [zoneDraft, setZoneDraft] = useState(null);
+  const [zoneStatus, setZoneStatus] = useState('');
+  const [savingZone, setSavingZone] = useState(false);
   const video = useRef(null);
   const peer = useRef(null);
   const mounted = useRef(false);
@@ -47,6 +51,16 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
   useEffect(() => {
     formRef.current = form;
   }, [form]);
+
+  useEffect(() => {
+    if (!visible || phoneRoom) return;
+    const controller = new AbortController();
+    fetch(`${api}/api/scanner/${room}/zone`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Could not load the zone.')))
+      .then(({ points }) => setZonePoints(points))
+      .catch(error => { if (!controller.signal.aborted) setZoneStatus(error.message); });
+    return () => controller.abort();
+  }, [api, room, visible, phoneRoom]);
 
   useEffect(() => {
     if (!camera && !watching) return undefined;
@@ -227,6 +241,25 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
     }
   }
 
+  async function saveZone(points) {
+    setSavingZone(true);
+    setZoneStatus('');
+    try {
+      const response = await fetch(`${api}/api/scanner/${room}/zone`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ points })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save the zone.');
+      setZonePoints(result.points);
+      setZoneDraft(null);
+      setZoneStatus(points.length ? 'Restricted zone armed for this camera session.' : 'Restricted zone cleared.');
+    } catch (error) {
+      setZoneStatus(error.message);
+    } finally {
+      setSavingZone(false);
+    }
+  }
+
   const stream = camera || remoteVideo;
   if (!visible && !stream) return null;
   const status = connection || (phoneRoom ? 'Camera off' : 'Preview off');
@@ -251,6 +284,17 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
                   <span className="bbox-label">{label === 'human' ? 'Person' : species || label} {Math.round(confidence * 100)}%</span>
                 </div>
               ))}
+              {!phoneRoom && (zoneDraft || zonePoints.length > 0) && (
+                <svg className={`scanner-zone${zoneDraft ? ' is-editing' : ''}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Restricted-zone boundary"
+                  onClick={zoneDraft ? (event) => {
+                    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+                    const point = [Number(((event.clientX - left) * 100 / width).toFixed(2)), Number(((event.clientY - top) * 100 / height).toFixed(2))];
+                    setZoneDraft(previous => previous.length < 12 ? [...previous, point] : previous);
+                  } : undefined}>
+                  <polygon points={(zoneDraft || zonePoints).map(point => point.join(',')).join(' ')} vectorEffect="non-scaling-stroke" />
+                  {zoneDraft?.map(([x, y], index) => <circle key={index} cx={x} cy={y} r="0.8" />)}
+                </svg>
+              )}
             </div>
           ) : (
             <div className="scanner-placeholder">
@@ -293,6 +337,21 @@ export function LiveScanner({ api, form, visible, phoneRoom }) {
                 <button className="dashboard-secondary" type="button" onClick={copyLink}><Copy size={15} /> Copy link</button>
               </div>
               {copyStatus && <p role="status">{copyStatus}</p>}
+              {(remoteVideo || zonePoints.length > 0) && <div className="scanner-zone-controls">
+                <h3>Restricted zone</h3>
+                <p>{zoneDraft ? 'Click 3–12 points around the restricted area in the video.' : 'Keep the camera fixed while the zone is armed.'}</p>
+                <div className="scanner-control-actions">
+                  {zoneDraft ? <>
+                    <button className="dashboard-primary" type="button" disabled={zoneDraft.length < 3 || savingZone || !remoteVideo} onClick={() => saveZone(zoneDraft)}>Arm zone</button>
+                    <button className="dashboard-secondary" type="button" disabled={!zoneDraft.length || savingZone} onClick={() => setZoneDraft(zoneDraft.slice(0, -1))}>Undo point</button>
+                    <button className="dashboard-secondary" type="button" disabled={savingZone} onClick={() => setZoneDraft(null)}>Cancel</button>
+                  </> : <>
+                    <button className="dashboard-secondary" type="button" disabled={!remoteVideo || savingZone} onClick={() => { setZoneStatus(''); setZoneDraft([]); }}>{zonePoints.length ? 'Redraw zone' : 'Draw zone'}</button>
+                    {zonePoints.length > 0 && <button className="dashboard-secondary" type="button" disabled={savingZone} onClick={() => saveZone([])}>Clear zone</button>}
+                  </>}
+                </div>
+              </div>}
+              {zoneStatus && <p role="status">{zoneStatus}</p>}
             </>
           )}
           {phoneRoom && <p role="status">{camera ? gpsStatus : 'Allow location access to map where you scan.'}</p>}

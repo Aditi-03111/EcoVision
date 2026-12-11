@@ -131,6 +131,8 @@ export function formatEventDocument(event) {
     animalIdentity: event.animalIdentity || null,
     identityStatus: event.identityStatus || (event.animalIdentity ? 'known' : 'not_applicable'),
     threatLevel: event.threatLevel || 'low',
+    threatReasons: Array.isArray(event.threatReasons) ? event.threatReasons : [],
+    cameraId: event.cameraId || null,
     reviewStatus: event.reviewStatus || 'pending',
     triageStatus: event.triageStatus || 'open',
     alertDispatches: Array.isArray(event.alertDispatches) ? event.alertDispatches : [],

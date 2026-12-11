@@ -3,6 +3,7 @@ import cors from 'cors';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './db/store.js';
 import { preprocessImage } from './services/preprocess.js';
@@ -16,9 +17,11 @@ import { getPublicAlertsConfig, updateAlertsConfig, resetAlertsConfig } from './
 import { dispatchThreatAlerts, getRecentAlertLog } from './services/alerting.js';
 import { exportGoldDataset } from './services/goldDataset.js';
 import { buildEvaluationSummary } from './services/evaluation.js';
+import { findTemporalOverlap, TEMPORAL_WINDOW_MS } from './services/fieldRisk.js';
+import { observeRestrictedZone } from './services/restrictedZone.js';
 import {
   installLiveScannerRoutes, publishEventChange, isScannerRoom, beginScannerFrame,
-  endScannerFrame, scannerEventKey, shouldSaveScannerEvent, markScannerEventSaved
+  endScannerFrame, scannerEventKey, shouldSaveScannerEvent, markScannerEventSaved, getRestrictedZone, closeScannerStreams
 } from './services/liveScanner.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -67,6 +70,25 @@ const sampleVideosDir = path.join(rootDir, 'sample_videos');
 
 export const app = express();
 export const store = await createStore(process.env.ECOVISION_DATA_DIR || null);
+
+let pendingObservation = Promise.resolve();
+function saveObservation(event, modelGenerated) {
+  const saved = pendingObservation.then(async () => {
+    const timestamp = Date.parse(event.timestamp);
+    if (modelGenerated && event.detections.some(({ label }) => ['animal', 'human', 'vehicle'].includes(label))) {
+      const nearbyEvents = await store.listEvents({
+        from: new Date(timestamp - TEMPORAL_WINDOW_MS).toISOString(),
+        to: new Date(timestamp + TEMPORAL_WINDOW_MS).toISOString()
+      });
+      const overlap = findTemporalOverlap(event, nearbyEvents);
+      if (overlap) event.threatReasons.push(overlap);
+    }
+    if (event.threatReasons.length) event.threatLevel = 'high';
+    return store.createEvent(event);
+  });
+  pendingObservation = saved.catch(() => {});
+  return saved;
+}
 
 app.use(cors());
 app.use(express.json());
@@ -231,6 +253,8 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
     });
 
     let scannerKey;
+    let zone;
+    let zoneReason;
     if (room) {
       if (res.destroyed) return;
       if (detectionResult.inferenceMode !== 'model') {
@@ -239,8 +263,10 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
       const detections = detectionResult.detections.filter(({ label }) =>
         ['animal', 'human', 'vehicle'].includes(label));
       detectionResult.detections = detections;
+      zone = getRestrictedZone(room);
+      zoneReason = observeRestrictedZone(zone, detections);
       scannerKey = scannerEventKey(room, location, detections);
-      if (!detections.length || !shouldSaveScannerEvent(scannerKey, gps)) {
+      if (!detections.length || (!zoneReason && !shouldSaveScannerEvent(scannerKey, gps))) {
         return res.json({ detections, eventId: null });
       }
     }
@@ -260,15 +286,23 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
     const keyframeUrl = detectionResult.keyframePath
       ? `/uploads/${path.basename(detectionResult.keyframePath)}`
       : input.publicPath;
+    if (isVideo && detectionResult.keyframePath) {
+      try {
+        preprocessing.keyframe = await preprocessImage({ path: detectionResult.keyframePath });
+      } catch (error) {
+        console.warn('[EcoVision] Keyframe contrast preview unavailable:', error.message);
+      }
+    }
 
     // 4. Persist structured event with versioned schema & metadata
-    let event = await store.createEvent({
+    let event = await saveObservation({
       imagePath: keyframeUrl,
       videoPath: isVideo ? input.publicPath : null,
       mediaType: isVideo ? 'video' : 'image',
       mediaDuration: detectionResult.duration || null,
       originalName,
       location,
+      cameraId: room ? createHash('sha256').update(room).digest('hex') : null,
       gps,
       timestamp,
       cameraType,
@@ -277,6 +311,7 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
       animalIdentity: reid.primaryIdentity,
       identityStatus: reid.primaryIdentity?.status || 'not_applicable',
       threatLevel,
+      threatReasons: zoneReason ? [zoneReason] : [],
       reviewStatus: 'pending',
       triageStatus: 'open',
       inferenceMetadata: {
@@ -289,9 +324,10 @@ app.post(['/api/upload', '/api/scanner/:room/frame'], (req, res, next) => {
       },
       rawInference: detectionResult.rawInference,
       notes: detectionResult.notes ?? []
-    });
+    }, modelGenerated);
 
     keepFrame = true;
+    if (zoneReason && zone?.track) zone.track.sent = true;
     if (scannerKey) markScannerEventSaved(scannerKey, gps);
     publishEventChange(event, { notifyIntruder: modelGenerated || detectionResult.inferenceMode === 'sample_annotation' });
     if (modelGenerated) {
@@ -658,5 +694,8 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
     process.exitCode = 1;
   });
 
-  process.on('SIGTERM', () => server.close());
+  process.on('SIGTERM', () => {
+    closeScannerStreams();
+    server.close();
+  });
 }

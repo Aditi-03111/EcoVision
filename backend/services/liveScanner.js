@@ -1,8 +1,15 @@
+import { validPolygon } from './restrictedZone.js';
+
 const eventClients = new Set();
 const signalClients = new Map();
 const activeScans = new Set();
 const recentDetections = new Map();
+const restrictedZones = new Map();
 const cooldownMs = 30_000;
+
+export function getRestrictedZone(room) {
+  return restrictedZones.get(room);
+}
 
 export function isScannerRoom(value) {
   return typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
@@ -28,14 +35,22 @@ function subscribe(res, clients, onClose) {
 function publish(clients, name, data) {
   const message = `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const client of clients) {
+    if (client.writableEnded) continue;
     if (client.writableNeedDrain) client.destroy();
     else client.write(message);
   }
 }
 
+export function closeScannerStreams() {
+  for (const clients of [eventClients, ...signalClients.values()]) {
+    for (const client of clients) client.end();
+  }
+}
+
 export function publishEventChange(event, { notifyIntruder = false } = {}) {
   const person = notifyIntruder && event.detections?.find(({ label }) => label === 'human');
-  const notification = person ? {
+  const reason = event.threatReasons?.[0];
+  const notification = person || (notifyIntruder && reason) ? {
     id: event._id,
     intruder: true,
     preview: event.inferenceMetadata?.inferenceMode === 'sample_annotation',
@@ -43,13 +58,35 @@ export function publishEventChange(event, { notifyIntruder = false } = {}) {
     location: event.location,
     timestamp: event.timestamp,
     mediaType: event.mediaType,
-    videoTimestamp: person.videoTimestamp
+    videoTimestamp: person?.videoTimestamp,
+    reason: reason?.label
   } : undefined;
   publish(eventClients, 'event-change', { id: event._id, notification });
 }
 
 export function installLiveScannerRoutes(app) {
   app.get('/api/events/stream', (_req, res) => subscribe(res, eventClients));
+
+  app.get('/api/scanner/:room/zone', (req, res) => {
+    if (!isScannerRoom(req.params.room)) return res.sendStatus(400);
+    res.json({ points: getRestrictedZone(req.params.room)?.points ?? [] });
+  });
+
+  app.put('/api/scanner/:room/zone', (req, res) => {
+    const { room } = req.params;
+    const { points } = req.body ?? {};
+    const clearing = Array.isArray(points) && points.length === 0;
+    if (!isScannerRoom(room) || (!clearing && !validPolygon(points))) {
+      return res.status(400).json({ error: 'Mark a polygon with 3–12 distinct points.' });
+    }
+    if (!points.length) restrictedZones.delete(room);
+    else {
+      restrictedZones.delete(room);
+      restrictedZones.set(room, { points, track: null });
+      if (restrictedZones.size > 256) restrictedZones.delete(restrictedZones.keys().next().value);
+    }
+    res.json({ points });
+  });
 
   app.get('/api/scanner/:room/signals', (req, res) => {
     const { room } = req.params;
@@ -61,6 +98,7 @@ export function installLiveScannerRoutes(app) {
     const otherRole = role === 'camera' ? 'viewer' : 'camera';
     const otherKey = `${room}:${otherRole}`;
     const previous = signalClients.get(key);
+    if (role === 'camera' && getRestrictedZone(room)) getRestrictedZone(room).track = null;
     const clients = new Set();
     signalClients.set(key, clients);
     if (previous?.size) {

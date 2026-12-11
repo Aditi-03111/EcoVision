@@ -16,9 +16,9 @@ export function NotificationToast({ notification, onClose, onJumpToEvent }) {
 
   const isThreatAlert = notification.threat === 'high' || notification.intruder;
   const isVideo = notification.mediaType === 'video';
-  const title = notification.intruder
+  const title = notification.reason || (notification.intruder
     ? (notification.preview ? 'Demo intruder alert' : 'Possible intruder')
-    : isVideo ? 'Video Recognition Alert' : 'Camera-Trap Detection Alert';
+    : isVideo ? 'Video Recognition Alert' : 'Camera-Trap Detection Alert');
 
   return (
     <aside
@@ -47,7 +47,7 @@ export function NotificationToast({ notification, onClose, onJumpToEvent }) {
             </span>
             <div>
               <h4 className="notif-title">
-                {notification.intruder ? 'Person detected' : notification.species}
+                {notification.reason || (notification.intruder ? 'Person detected' : notification.species)}
               </h4>
               {notification.intruder ? (
                 <p className="notif-virtual-id">{notification.preview ? 'Verified sample preview' : 'Review the observation to confirm.'}</p>

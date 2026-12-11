@@ -18,7 +18,7 @@ export function formatAlertPayload(event) {
   const identity = event.animalIdentity?.identity;
   const location = (event.location || 'Unknown location').replace(/[\r\n]+/g, ' ');
   const threat = (event.threatLevel || 'high').toUpperCase();
-  const title = person ? 'Possible intruder' : `${threat} threat`;
+  const title = event.threatReasons?.[0]?.label || (person ? 'Possible intruder' : `${threat} threat`);
   const detSummary = (event.detections || [])
     .map((detection) => {
       const name = detection.label === 'human' ? 'Person' : detection.species || detection.label;
@@ -32,6 +32,7 @@ export function formatAlertPayload(event) {
     ...(person ? [`A person was detected. Review the event to confirm. Priority: ${threat}.`] : []),
     `Location: ${location} (GPS: ${gpsStr})`,
     `Time: ${event.timestamp}`,
+    ...(event.threatReasons || []).map(({ summary }) => summary),
     ...(wildlife ? [`Wildlife: ${wildlife}${identity ? ` [${identity}]` : ''}`] : []),
     `Detections: ${detSummary}`,
     `Event ID: ${event._id || 'pending'}`

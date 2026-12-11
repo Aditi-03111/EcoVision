@@ -6,6 +6,25 @@ const percent = (value) => Number.isFinite(value) ? `${Math.round(value * 100)}%
 const readable = (value) => value?.replaceAll('_', ' ');
 const detectionName = ({ label, species }) => label === 'human' ? 'Person' : species || label;
 
+function ContrastComparison({ raw, enhanced }) {
+  const [split, setSplit] = useState(50);
+  const [unavailable, setUnavailable] = useState(false);
+  return (
+    <details className="contrast-comparison">
+      <summary>Compare raw and CLAHE</summary>
+      {unavailable ? <p>One of the comparison images is unavailable.</p> : <>
+        <div className="contrast-frame" style={{ '--contrast-split': `${split}%` }}>
+          <img src={raw} alt="Raw camera capture" loading="lazy" onError={() => setUnavailable(true)} />
+          <img src={enhanced} alt="CLAHE contrast enhancement" loading="lazy" onError={() => setUnavailable(true)} />
+          <span className="contrast-divider" aria-hidden="true" />
+        </div>
+        <div className="contrast-labels"><span>Raw capture</span><span>CLAHE</span></div>
+        <input type="range" min="0" max="100" value={split} aria-label="Raw versus CLAHE split" onChange={event => setSplit(Number(event.target.value))} />
+      </>}
+    </details>
+  );
+}
+
 export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
   const [playing, setPlaying] = useState(false);
   const [missingImage, setMissingImage] = useState(false);
@@ -17,6 +36,7 @@ export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
   const modeLabel = verifiedSample ? 'Verified sample' : mode === 'fallback' && !detections.length ? 'Detector unavailable' : readable(mode);
   const isSeeded = event._id.startsWith('seed-event-');
   const isVideo = event.mediaType === 'video' || Boolean(event.videoPath);
+  const enhancedPath = isVideo ? event.preprocessing?.keyframe?.enhancedPath : event.preprocessing?.enhancedPath;
   const videoTimestamp = detections.find(({ videoTimestamp: offset }) => Number.isFinite(offset))?.videoTimestamp;
   const detailedDetections = detections.filter(({ reid, videoTimestamp: offset }) => reid?.identity || Number.isFinite(offset));
   const title = identity?.species || (detections.length ? detectionName(detections[0]) : 'No detections');
@@ -94,6 +114,21 @@ export function EventCard({ event, onStatus, onDelete, isHighlighted }) {
         {(isSeeded || mode !== 'model') && (
           <p className="observation-mode">{isSeeded ? 'Seeded example' : modeLabel}</p>
         )}
+
+        {event.threatReasons?.map(({ kind, label, summary, related }) => (
+          <section className="observation-warning" key={kind}>
+            <h4>{label}</h4><p>{summary}</p>
+            {related && <div className="overlap-captures">
+              {[related, event].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).map((capture, index) => (
+                <figure key={capture.id ?? capture._id}>
+                  <img src={capture.imagePath} alt={`Capture at ${capture.location}`} loading="lazy" />
+                  <figcaption>{index === 0 ? 'First capture' : 'Second capture'} · {capture.location}<br />{formatDate(capture.timestamp)}</figcaption>
+                </figure>
+              ))}
+            </div>}
+          </section>
+        ))}
+        {enhancedPath && !missingImage && <ContrastComparison raw={event.imagePath} enhanced={enhancedPath} />}
 
         <div className="observation-review">
           <details className="observation-details">

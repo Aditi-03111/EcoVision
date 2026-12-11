@@ -34,6 +34,7 @@ export async function createMongoStore(mongoUri = process.env.MONGODB_URI, dbNam
       const query = {};
       if (filter.reviewStatus) query.reviewStatus = filter.reviewStatus;
       if (filter.threatLevel) query.threatLevel = filter.threatLevel;
+      if (filter.from && filter.to) query.timestamp = { $gte: filter.from, $lte: filter.to };
       return events.find(query).sort({ timestamp: -1 }).toArray();
     },
     async createEvent(eventData) {
@@ -417,6 +418,7 @@ export async function createJsonStore(targetDataDir = defaultDataDir) {
       let filtered = events;
       if (filter.reviewStatus) filtered = filtered.filter(e => e.reviewStatus === filter.reviewStatus);
       if (filter.threatLevel) filtered = filtered.filter(e => e.threatLevel === filter.threatLevel);
+      if (filter.from && filter.to) filtered = filtered.filter(e => e.timestamp >= filter.from && e.timestamp <= filter.to);
       return filtered.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     },
     async createEvent(eventData) {

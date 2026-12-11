@@ -158,7 +158,8 @@ export function App() {
       const primaryDet = createdEvent.detections?.[0];
       const person = createdEvent.detections?.find(({ label }) => label === 'human');
       const mode = createdEvent.inferenceMetadata?.inferenceMode ?? 'model';
-      const intruder = Boolean(person) && (mode === 'model' || mode === 'sample_annotation');
+      const reason = createdEvent.threatReasons?.[0]?.label;
+      const intruder = Boolean(person || reason) && (mode === 'model' || mode === 'sample_annotation');
       const speciesName = identity?.species || (primaryDet?.label === 'human' ? 'Person' : primaryDet?.species || primaryDet?.label || 'No detections');
       const virtualId = identity?.identity || primaryDet?.reid?.identity || 'Unassigned / New Record';
       const similarity = identity?.similarity ?? primaryDet?.reid?.similarity;
@@ -168,6 +169,7 @@ export function App() {
       presentNotification({
         id: createdEvent._id,
         intruder,
+        reason,
         preview: mode === 'sample_annotation',
         species: speciesName,
         virtualId: virtualId,
@@ -371,6 +373,7 @@ export function App() {
         ) : workspaceTab === 'heatmap' ? (
           <HotspotMapPanel
             events={events}
+            animals={animals}
             onInspectEvent={jumpToEvent}
           />
         ) : workspaceTab === 'profiles' ? (

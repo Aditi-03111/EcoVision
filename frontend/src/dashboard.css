@@ -743,3 +743,39 @@
   .hotspot-map-layout.has-sites { grid-template-columns: minmax(0, 1fr); }
   .app-shell :is(.alert-engine-bar, .hotspot-toolbar, .eval-gold-bar) { align-items: flex-start; flex-direction: column; }
 }
+
+.scanner-video .scanner-zone { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scanner-video .scanner-zone.is-editing { pointer-events: auto; cursor: crosshair; }
+.scanner-zone polygon { fill: #f8bf4540; stroke: #ffd56a; stroke-width: 3; }
+.scanner-zone circle { fill: #fff3d8; }
+.scanner-zone-controls { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--dash-border); }
+
+.corridor-panel, .observation-warning, .contrast-comparison {
+  border: 1px solid var(--dash-border);
+  border-radius: 9px;
+  background: var(--dash-card);
+  padding: 10px;
+  font-size: 12px;
+}
+.corridor-panel { margin: 10px 0; color: var(--dash-text); }
+.corridor-panel header { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.corridor-panel header label { display: grid; gap: 4px; font-weight: 650; max-width: 100%; }
+.corridor-panel select { background: var(--dash-soft); border: 1px solid var(--dash-border); border-radius: 6px; padding: 6px; max-width: 100%; }
+.corridor-panel p, .observation-warning p { margin: 4px 0; color: var(--dash-muted); }
+.corridor-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 10px; }
+.corridor-details h3, .observation-warning h4 { margin: 0; font-size: 13px; font-weight: 700; }
+.corridor-details :is(ol, ul) { margin: 5px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 185px; overflow: auto; }
+.corridor-details button { text-align: left; white-space: normal; }
+.observation-warning h4, .triage-rule strong { color: var(--dash-rust); }
+.triage-rule { margin: 4px 0; font-size: 12px; }
+.overlap-captures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+.overlap-captures figure { margin: 0; }
+.overlap-captures img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--dash-soft); border-radius: 4px; }
+.overlap-captures figcaption { color: var(--dash-muted); font-size: 11px; overflow-wrap: anywhere; }
+.contrast-comparison summary { cursor: pointer; color: var(--dash-ink); font-weight: 650; }
+.contrast-frame { position: relative; overflow: hidden; margin-top: 8px; border-radius: 5px; }
+.contrast-frame img { display: block; width: 100%; }
+.contrast-frame img:nth-child(2) { position: absolute; inset: 0; height: 100%; object-fit: fill; clip-path: inset(0 0 0 var(--contrast-split)); }
+.contrast-divider { position: absolute; top: 0; bottom: 0; left: var(--contrast-split); border-left: 2px solid #fff8df; box-shadow: 0 0 4px #292d2b; }
+.contrast-labels { display: flex; justify-content: space-between; margin-top: 4px; }
+.contrast-comparison input { display: block; width: 100%; accent-color: var(--dash-ink); }

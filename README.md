@@ -222,6 +222,13 @@ The project manuscript and architecture figure are available in [output/](output
 
 ---
 
+## Demo the field-monitoring features
+
+1. In **Hot-Spot Map**, open **Movement corridor** and select **TGR-DEMO · Simulated exercise**. The dashed line connects two camera sightings and the outlined vehicle sighting shows the proximity warning. Live-data corridors require repeat sightings linked to one confirmed virtual ID. A warning shows the distance to the line and the time to the nearest recorded sighting. It is a review priority based on those measurements.
+2. To test **Wildlife and access overlap**, upload a wildlife capture and a separate person or vehicle capture at the same named camera up to 30 minutes apart. Nearby cameras with usable coordinates can also match within 500 m. If you use the bundled media, check **Run model on bundled samples**. Open the High Threat event in **Triage Queue → Inspect** to see both captures with their times.
+3. In **Live Scanner**, pair a phone on a fixed mount. On the laptop, click **Draw zone**, mark at least three points over the live image, and click **Arm zone**. In a controlled demo, walk into the marked area or stay within it for 10 seconds. EcoVision raises a High Threat observation that can be reviewed. The zone is scoped to the live camera session and needs recalibration if the camera moves.
+4. Open **Compare raw and CLAHE** on a processed photo or video keyframe and move the slider. A dark capture makes the difference easiest to see.
+
 ## API Reference
 
 Base URL: `http://localhost:4000`

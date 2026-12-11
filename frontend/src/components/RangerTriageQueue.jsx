@@ -155,6 +155,7 @@ export function RangerTriageQueue({
                         {triageState}
                       </span>
                       <h4>{speciesLabel} · {ev.location}</h4>
+                      {ev.threatReasons?.map(reason => <p key={reason.kind} className="triage-rule"><strong>{reason.label}</strong> · {reason.summary}</p>)}
                     </div>
                     <button
                       type="button"

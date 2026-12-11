@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Clock, Crosshair, MapPin } from 'lucide-react';
 import { formatDate } from '../utils/formatters.jsx';
+import { corridorWarnings, movementCorridors } from '../utils/movementCorridors.js';
 
 const TIME_BUCKETS = [
   { id: 'all', label: 'All Hours' },
@@ -94,6 +95,13 @@ function createCanvasHeatmapLayer(points) {
 }
 
 const MAP_CENTER = [29.534, 78.774];
+const DEMO_PROFILE = { identity: 'TGR-DEMO', species: 'Tiger', profileStatus: 'confirmed' };
+const DEMO_SIGHTINGS = [
+  { _id: 'demo-corridor-start', location: 'Demo North Camera', timestamp: '2026-12-10T18:00:00Z', gps: { lat: 29.540, lng: 78.765 }, animalIdentity: DEMO_PROFILE },
+  { _id: 'demo-corridor-end', location: 'Demo Waterhole Camera', timestamp: '2026-12-10T18:14:00Z', gps: { lat: 29.551, lng: 78.788 }, animalIdentity: DEMO_PROFILE },
+  { _id: 'demo-corridor-access', location: 'Demo East Trail Camera', timestamp: '2026-12-10T18:09:00Z', gps: { lat: 29.546, lng: 78.775 }, detections: [{ label: 'vehicle' }] }
+];
+const [DEMO_CORRIDOR] = movementCorridors(DEMO_SIGHTINGS, [DEMO_PROFILE]);
 const THREAT_LEVELS = ['low', 'medium', 'high'];
 const THREAT_COLORS = { low: '#555f43', medium: '#a47c31', high: '#8e3f31' };
 const LOCATION_SOURCES = {
@@ -162,7 +170,7 @@ function eventLabel(event) {
   return [...new Set(species)].join(' + ') || 'Activity';
 }
 
-export function HotspotMapPanel({ events, onInspectEvent }) {
+export function HotspotMapPanel({ events, animals = [], onInspectEvent }) {
   const mapContainerRef = useRef(null);
   const layersRef = useRef(null);
   const fittedSites = useRef('');
@@ -170,6 +178,11 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
   const [highThreatOnly, setHighThreatOnly] = useState(false);
   const [selectedSiteId, setSelectedSiteId] = useState(null);
   const [basemapStatus, setBasemapStatus] = useState('loading');
+  const [corridorId, setCorridorId] = useState('');
+  const corridors = useMemo(() => movementCorridors(events ?? [], animals), [events, animals]);
+  const demoCorridor = corridorId === DEMO_PROFILE.identity;
+  const corridor = demoCorridor ? DEMO_CORRIDOR : corridors.find(({ id }) => id === corridorId);
+  const warnings = useMemo(() => corridorWarnings(corridor, demoCorridor ? DEMO_SIGHTINGS : events ?? []), [corridor, demoCorridor, events]);
 
   const allMappedEvents = useMemo(() =>
     (events ?? []).filter((event) => event.detections?.length && hasCoordinates(event)), [events]);
@@ -202,8 +215,9 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
     tiles.addTo(map);
 
     const heat = createCanvasHeatmapLayer([]).addTo(map);
+    const trails = L.layerGroup().addTo(map);
     const markers = L.layerGroup().addTo(map);
-    layersRef.current = { map, heat, markers };
+    layersRef.current = { map, heat, trails, markers };
     fittedSites.current = '';
 
     const resize = new ResizeObserver(() => map.invalidateSize({ pan: false }));
@@ -260,9 +274,33 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
     const boundsKey = sites.map(({ id }) => id).sort().join('|');
     if (boundsKey !== fittedSites.current) {
       fittedSites.current = boundsKey;
-      fitLocations(map, sites);
+      if (!corridorId) fitLocations(map, sites);
     }
-  }, [sites, onInspectEvent]);
+  }, [sites, onInspectEvent, corridorId]);
+
+  useEffect(() => {
+    const { trails } = layersRef.current;
+    trails.clearLayers();
+    if (!corridor) return;
+    for (const segment of corridor.segments) {
+      L.polyline(segment.map(({ gps }) => [gps.lat, gps.lng]), {
+        color: '#244d66', weight: 5, dashArray: '8 7', interactive: false
+      }).addTo(trails);
+    }
+    for (const point of corridor.points) {
+      const label = document.createElement('span');
+      label.textContent = `${point.location} · ${formatDate(point.timestamp)}`;
+      const marker = L.circleMarker([point.gps.lat, point.gps.lng], {
+        radius: 7, color: '#fcfaf5', fillColor: '#244d66', fillOpacity: 1, weight: 2
+      }).bindTooltip(label).addTo(trails);
+      if (!demoCorridor) marker.on('click', () => onInspectEvent?.(point._id));
+    }
+    for (const { event, priority } of warnings) {
+      L.circleMarker([event.gps.lat, event.gps.lng], {
+        radius: 13, color: priority ? '#9d3f35' : '#957030', weight: 3, fill: false, interactive: false
+      }).addTo(trails);
+    }
+  }, [corridor, demoCorridor, onInspectEvent, warnings]);
 
   function selectSite(site) {
     setSelectedSiteId(site.id);
@@ -294,10 +332,46 @@ export function HotspotMapPanel({ events, onInspectEvent }) {
         </div>
       </div>
 
+      <section className="corridor-panel" aria-label="Animal movement corridors">
+        <header>
+          <label>Movement corridor
+            <select value={corridor?.id || ''} onChange={(event) => {
+              const id = event.target.value;
+              setCorridorId(id);
+              const { map } = layersRef.current;
+              map.closePopup();
+              const route = id === DEMO_PROFILE.identity ? DEMO_CORRIDOR : corridors.find(item => item.id === id);
+              fitLocations(map, route ? route.points.map(point => point.gps) : sites);
+            }}>
+              <option value="">{corridors.length ? 'Select a confirmed virtual ID' : 'No confirmed routes yet'}</option>
+              {corridors.map(({ id, species }) => <option key={id} value={id}>{id} · {species}</option>)}
+              <option value={DEMO_PROFILE.identity}>TGR-DEMO · Simulated exercise</option>
+            </select>
+          </label>
+          <p>{demoCorridor ? 'Simulated sightings and access warning for the demo.' : corridors.length ? 'Dashed lines connect recorded camera sightings. Marker filters apply to observation dots.' : 'A route needs sightings linked to one confirmed virtual ID at different camera locations within 24 hours.'}</p>
+        </header>
+        {corridor && <div className="corridor-details">
+          <div>
+            <h3>Sighting timeline</h3>
+            <ol>{corridor.points.map(point => <li key={point._id}>
+              {demoCorridor ? <span>{point.location} · {formatDate(point.timestamp)}</span> : <button type="button" className="dashboard-secondary" onClick={() => onInspectEvent?.(point._id)}>{point.location} · {formatDate(point.timestamp)}</button>}
+            </li>)}</ol>
+          </div>
+          <div>
+            <h3>Corridor proximity warnings</h3>
+            <p>Person or vehicle sightings within 1.5 km of the drawn line and 30 min of either recorded sighting.</p>
+            {warnings.length ? <ul>{warnings.map(({ event, access, meters, minutes, priority }) => <li key={event._id}>
+              <strong>{priority ? 'Priority review' : 'Review'}</strong> · {access.label === 'human' ? 'Person' : 'Vehicle'} at {event.location} · {Math.round(meters)} m · {minutes} min apart
+              {!demoCorridor && <button type="button" className="dashboard-secondary" onClick={() => onInspectEvent?.(event._id)}>Open sighting</button>}
+            </li>)}</ul> : <p>No matching sightings along this corridor.</p>}
+          </div>
+        </div>}
+      </section>
+
       <div className={`hotspot-map-layout${selectedSite ? ' has-sites' : ''}`}>
         <div className="leaflet-map-frame">
           <div ref={mapContainerRef} className="leaflet-map-canvas" aria-label="Map of camera locations" />
-          {!sites.length && (
+          {!sites.length && !corridor && (
             <div className="hotspot-empty">
               <strong>{allMappedEvents.length ? 'No observations match these filters' : 'No detections with a location yet'}</strong>
               {allMappedEvents.length > 0
